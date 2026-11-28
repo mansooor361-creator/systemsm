@@ -256,6 +256,9 @@ const App = {
     KB.addDownloaded(downloaded);
     this._downloadedKbIds = new Set((downloaded || []).map(k => k.id));
     Retrieval.build();
+    /* v1.6.45: reopen the knowledge base the user had open last time */
+    const lastKb = this.settings.currentKbId;
+    this.currentKbId = lastKb && KB.kbs.some(k => k.id === lastKb) && this.kbIsOn(lastKb) ? lastKb : null;
 
 
     this.bindTopbar();
@@ -609,7 +612,6 @@ const App = {
   renderAll() {
     this.renderKbPicker();
     this.renderToolRail();
-    this.renderHomeLauncher();
     this.renderFeed();
     this.renderAccount();
     this.renderAiSettings();
@@ -791,6 +793,26 @@ const App = {
   kbIsOn(id) { return (this.settings.kbEnabled || {})[id] !== false; },
   toolIsOn(id) { return (this.settings.toolEnabled || {})[id] !== false; },
 
+  /* v1.6.45: the opened knowledge base drives the home updates and the search scope.
+     null = all enabled knowledge bases. */
+  setCurrentKb(id) {
+    this.currentKbId = id || null;
+    this.settings.currentKbId = this.currentKbId;
+    if (window.daaix && window.daaix.settingsSet) window.daaix.settingsSet({ currentKbId: this.currentKbId });
+    this.renderKbPicker();
+    this.renderFeed();
+  },
+
+  scopeKbIds() {
+    if (this.currentKbId && KB.kbs.some(k => k.id === this.currentKbId)) return new Set([this.currentKbId]);
+    return new Set(KB.kbs.filter(k => this.kbIsOn(k.id)).map(k => k.id));
+  },
+
+  scopeKbName() {
+    const kb = this.currentKbId && KB.kbs.find(k => k.id === this.currentKbId);
+    return kb ? (kb.name[I18n.lang] || kb.name.ar || kb.id) : I18n.t('chatAll');
+  },
+
   renderKbPicker() {
     const menu = document.getElementById('kbPickerMenu');
     menu.innerHTML = '';
@@ -803,18 +825,19 @@ const App = {
     all.textContent = '\ud83c\udf10 ' + I18n.t('all');
     all.onclick = () => {
       menu.classList.add('hidden');
-      this.currentKbId = null;
+      this.setCurrentKb(null);
       this.currentCat = 'all';
       this.goHome();
     };
     menu.appendChild(all);
+    if (!this.currentKbId) all.classList.add('active-mode');
     KB.kbs.filter(kb => this.kbIsOn(kb.id)).forEach(kb => {
       const b = document.createElement('button');
-      b.className = 'kb-menu-item';
+      b.className = 'kb-menu-item' + (this.currentKbId === kb.id ? ' active-mode' : '');
       b.textContent = `${kb.icon || '\ud83d\udcda'} ${kb.name[I18n.lang] || kb.name.ar} (${(kb.documents || []).length})`;
       b.onclick = () => {
         menu.classList.add('hidden');
-        this.currentKbId = kb.id;
+        this.setCurrentKb(kb.id);
         this.currentCat = 'all';
         this.goHome();
         this.toast(`${kb.icon || '\ud83d\udcda'} ${kb.name[I18n.lang] || kb.name.ar}`);
@@ -930,6 +953,9 @@ const App = {
       row.querySelector('input').onchange = async (e) => {
         this.settings.kbEnabled[kb.id] = e.target.checked;
         await window.daaix.settingsSet({ kbEnabled: this.settings.kbEnabled });
+        /* v1.6.45: a disabled knowledge base can no longer be the opened one */
+        if (!e.target.checked && this.currentKbId === kb.id) this.setCurrentKb(null);
+        else this.renderFeed();
         this.renderKbPicker();
         this.toast(`${e.target.checked ? I18n.t('toolOn') : I18n.t('toolOff')} \u2014 ${name}`);
       };
@@ -966,6 +992,7 @@ const App = {
         }
         KB.kbs = KB.kbs.filter(k => k.id !== kb.id);
         KB.rebuild();
+        if (this.currentKbId === kb.id) this.setCurrentKb(null);
         this.renderAll();
         this.toast(I18n.t('kbDeleted'));
       };
@@ -1189,7 +1216,7 @@ const App = {
     /* v1.6.38: restore factory appearance/layout in one click (side of the first card) */
     document.getElementById('btnFactoryReset').onclick = async () => {
       const resetKeys = {};
-      ['fontFam', 'fontSize', 'fontColor', 'paperBg', 'tocW', 'propsW', 'propsCollapsed',
+      ['fontFam', 'fontSize', 'fontColor', 'paperBg', 'tocW', 'propsW', 'propsCollapsed', 'tocHidden',
        'hBg1', 'hBg2', 'hBg3', 'hBg4', 'hBg5', 'hBg6',
          'hFont1', 'hFont2', 'hFont3', 'hFont4', 'hFont5', 'hFont6',
          'hSize1', 'hSize2', 'hSize3', 'hSize4', 'hSize5', 'hSize6',
@@ -1955,10 +1982,16 @@ const App = {
 
   renderFeed() {
     const feed = document.getElementById('updatesFeed');
+    if (!feed) return;
     feed.innerHTML = '';
     this.applyFeedView();
+    /* v1.6.45: updates of the OPENED knowledge base only (all enabled ones when none is chosen) */
+    const scope = this.scopeKbIds();
+    const kbLabel = document.getElementById('feedKbName');
+    if (kbLabel) kbLabel.textContent = this.scopeKbName();
     const items = [];
     KB.index.forEach(e => {
+      if (!scope.has(e.kbId)) return;
       (e.doc.versionHistory || []).forEach(v => {
         items.push({
           date: v.date || '',
@@ -1970,6 +2003,10 @@ const App = {
       });
     });
     items.sort((a, b) => String(b.date).localeCompare(String(a.date), 'ar'));
+    if (!items.length) {
+      feed.innerHTML = `<p class="hint feed-empty">${esc(I18n.t('feedEmpty'))}</p>`;
+      return;
+    }
     items.slice(0, 10).forEach(it => {
       const isNew = (it.doc.versionHistory || []).length === 1 || it.version === 1;
       const card = document.createElement('div');
@@ -2032,15 +2069,15 @@ const App = {
     box.innerHTML = '';
     const active = query.length >= 2;
     if (!active) return;
-    const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000) : KB.search(query, 2000);
+    /* v1.6.45: search only the opened knowledge base (or all enabled ones) */
+    const scope = { kbIds: this.scopeKbIds() };
+    const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
     this._srTotal = (all && all.total != null) ? all.total : all.length;
     const results = this.searchCat === 'all' ? all : all.filter(r => r.doc.type === this.searchCat);
     this._srFull = results;
     this._srQT = query.split(/\s+/);
 
-    const kbName = this.currentKbId && KB.kbs.find(k => k.id === this.currentKbId)
-      ? KB.kbs.find(k => k.id === this.currentKbId).name[I18n.lang] || KB.kbs.find(k => k.id === this.currentKbId).name.ar
-      : I18n.t('chatAll');
+    const kbName = this.scopeKbName();
 
     const head = document.createElement('div');
     head.className = 'sr-head';
@@ -2071,13 +2108,27 @@ const App = {
     const page = 40;
     if (start === 0) {
       this._srShown = 0;
-      [...box.querySelectorAll('.sr-item')].forEach(x => x.remove());
+      [...box.querySelectorAll('.sr-item, .sr-group')].forEach(x => x.remove());
       const more = box.querySelector('.sr-more');
       if (more) more.remove();
     }
     const from = start === 0 ? 0 : this._srShown;
     const to = Math.min(results.length, from + page);
-    results.slice(from, to).forEach(r => box.appendChild(this.buildSearchItem(r)));
+    if (start === 0) this._srGroup = null;
+    /* v1.6.45: the results page is split into title matches, then content matches,
+       then partial matches (tiers 1-2 / 3-4 / 5-6 from KB.search) */
+    const moreBefore = box.querySelector('.sr-more');
+    results.slice(from, to).forEach(r => {
+      const g = r.tier == null ? null : (r.tier <= 2 ? 'title' : r.tier <= 4 ? 'content' : 'partial');
+      if (g && g !== this._srGroup) {
+        this._srGroup = g;
+        const h = document.createElement('div');
+        h.className = 'sr-group';
+        h.textContent = I18n.t(g === 'title' ? 'srGroupTitle' : g === 'content' ? 'srGroupContent' : 'srGroupPartial');
+        box.insertBefore(h, moreBefore);
+      }
+      box.insertBefore(this.buildSearchItem(r), moreBefore);
+    });
     this._srShown = to;
     let moreBtn = box.querySelector('.sr-more');
     if (to < results.length) {
@@ -2155,6 +2206,9 @@ const App = {
     document.getElementById('btnTocToggle').onclick = () => {
       const toc = document.getElementById('docToc');
       const hidden = toc.classList.toggle('collapsed');
+      /* v1.6.45: the index column's hide/show state is remembered like the right column's */
+      this.settings.tocHidden = hidden;
+      window.daaix.settingsSet({ tocHidden: hidden });
       document.getElementById('btnTocToggle').textContent = hidden ? '❯' : '❮';
     };
     /* v1.6.36: resizable TOC / props columns + props collapse toggle */
@@ -2284,9 +2338,8 @@ const App = {
   renderView(t) {
     if (t.kind === 'home') {
       this.showView('home');
-      /* v1.6.44: restore the regular home page (launcher + updates feed) */
-      const hl = document.getElementById('homeLauncher');
-      if (hl) hl.classList.remove('hidden');
+      /* v1.6.45: the home page is the updates feed of the opened knowledge base only */
+      this.renderFeed();
       const feed = document.getElementById('updatesFeed');
       if (feed) feed.classList.remove('hidden');
       const fh = document.getElementById('feedHead');
@@ -2297,8 +2350,6 @@ const App = {
     else if (t.kind === 'search') {
       /* v1.6.44: the results page REPLACES the updates feed in this window */
       this.showView('home');
-      const hl = document.getElementById('homeLauncher');
-      if (hl) hl.classList.add('hidden');
       const feed = document.getElementById('updatesFeed');
       if (feed) feed.classList.add('hidden');
       const fh = document.getElementById('feedHead');
@@ -2417,23 +2468,6 @@ const App = {
     this.openTab({ kind: 'doc', docId: id }, forceNew ? { forceNew: true } : undefined);
   },
 
-  /* v1.6.36: new-tab launcher — activated tools, recent docs, inline KB search */
-  renderHomeLauncher() {
-    const toolsBox = document.getElementById('homeTools');
-    if (!toolsBox) return;
-    toolsBox.innerHTML = '';
-    Tools.list().filter(t => this.toolIsOn(t.id)).forEach(t => {
-      const row = document.createElement('button');
-      row.className = 'home-tool';
-      row.title = t.desc || '';
-      row.innerHTML = `<span class="ht-icon mono">${t.icon}</span>` +
-        `<span class="ht-main"><span class="ht-label">${esc(t.label)}</span>` +
-        `<span class="ht-desc">${esc(t.desc || '')}</span></span>` +
-        `<span class="ht-chip cat-chip ${t.cat}">${esc(I18n.t('cat_' + t.cat))}</span>`;
-      row.onclick = () => this.openTab({ kind: 'tools', toolId: t.id }, { forceNew: true });
-      toolsBox.appendChild(row);
-    });
-  },
 
 
   /* v1.6.36: resizable columns (Obsidian-style drag splitters) */
@@ -2476,6 +2510,10 @@ const App = {
       props.style.width = w + 'px'; props.style.minWidth = w + 'px'; props.style.maxWidth = w + 'px';
     }
     if (props) props.classList.toggle('collapsed', this.settings.propsCollapsed === true);
+    const tocEl = document.getElementById('docToc');
+    if (tocEl) tocEl.classList.toggle('collapsed', this.settings.tocHidden === true);
+    const tocBtn = document.getElementById('btnTocToggle');
+    if (tocBtn) tocBtn.textContent = this.settings.tocHidden === true ? '\u276f' : '\u276e';
     const btn = document.getElementById('btnPropsToggle');
     if (btn) btn.textContent = this.settings.propsCollapsed === true ? '\u276e' : '\u276f';
   },

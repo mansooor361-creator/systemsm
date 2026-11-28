@@ -33,12 +33,12 @@
     <main id="main">
       <!-- Home -->
       <section id="view-home" class="view">
-        <div id="homeLauncher" class="home-launcher">
-          <div class="home-sec" data-i18n="homeTools"></div>
-          <div id="homeTools" class="home-tools"></div>
-        </div>
+        <!-- v1.6.45: home = updates of the opened knowledge base only (enabled tools stay in the side rail) -->
         <div class="feed-head" id="feedHead">
-          <h2 class="feed-title" id="feedTitle" data-i18n="latestUpdates"></h2>
+          <div class="feed-titles">
+            <h2 class="feed-title" id="feedTitle" data-i18n="latestUpdates"></h2>
+            <div class="feed-kb" id="feedKbName"></div>
+          </div>
           <button id="btnFeedView" class="tb-btn mono" data-i18n-title="feedListView">☰</button>
         </div>
         <div id="updatesFeed" class="updates-feed"></div>

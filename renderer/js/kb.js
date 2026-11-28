@@ -297,8 +297,9 @@ const KB = {
      tier 2 = every search word in the title
      tier 3 = full searched phrase in the CONTENT
      tier 4 = every search word in the content
-     tier 5 = some words present
-     tier 6 = weak (prefix) matches only */
+     tier 5 = some search words in the title
+     tier 6 = some search words in the content
+     (v1.6.44 removed weak prefix-only matches) */
   searchTier(entry, qTokens, phrase) {
     const titleNorm = entry.titleNorm != null ? entry.titleNorm
       : this.tokenize((entry.doc.title && (entry.doc.title.ar || entry.doc.title.en)) || '').join(' ');
@@ -314,19 +315,25 @@ const KB = {
     if (titleWords === qTokens.length) return { tier: 2, words, occ };
     if (bodyPhrase) return { tier: 3, words, occ };
     if (words === qTokens.length) return { tier: 4, words, occ };
-    if (titleWords > 0 || words > 0) return { tier: 5, words, occ };
+    /* v1.6.45: partial matches keep the title-first rule too —
+       some words in the TITLE (tier 5) before some words in the CONTENT (tier 6) */
+    if (titleWords > 0) return { tier: 5, words, occ };
+    if (words > 0) return { tier: 6, words, occ };
     /* v1.6.44: the weak lenient (prefix-only) rank is REMOVED — documents that
        never contain the searched words (not even as a word start) no longer
        appear; only real matches are displayed. */
     return null;
   },
 
-  search(query, limit = 2000) {
+  /* v1.6.45: opts.kbIds (a Set) limits the search to the opened knowledge base(s) */
+  search(query, limit = 2000, opts = {}) {
     const qTokens = this.tokenize(query);
     if (!qTokens.length) return [];
     const phrase = qTokens.join(' ');
+    const kbIds = opts && opts.kbIds ? opts.kbIds : null;
     const scored = [];
     for (const entry of this.index) {
+      if (kbIds && !kbIds.has(entry.kbId)) continue;
       const st = this.searchTier(entry, qTokens, phrase);
       if (!st) continue;
       const bm = this.bm25(qTokens, entry);
@@ -357,11 +364,13 @@ const KB = {
     return hits;
   },
 
-  searchSemantic(query, limit = 40) {
+  searchSemantic(query, limit = 40, opts = {}) {
     const qTokens = this.tokenize(query);
     if (!qTokens.length) return [];
+    const kbIds = opts && opts.kbIds ? opts.kbIds : null;
     const results = [];
     for (const entry of this.index) {
+      if (kbIds && !kbIds.has(entry.kbId)) continue;
       const set = entry.tokenSet || new Set(entry.tokens);
       let hits = 0;
       for (const q of qTokens) {

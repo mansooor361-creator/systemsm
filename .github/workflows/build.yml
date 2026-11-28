@@ -23,6 +23,12 @@ jobs:
       - name: Run logic tests
         run: node tests/run.js
 
+      - name: Run DOM and agent tests (informational, does not block the build)
+        continue-on-error: true
+        run: |
+          node tests/dom.js
+          node tests/agents.js
+
       - name: Build Windows installer
         run: npx electron-builder --win --publish never
         env:

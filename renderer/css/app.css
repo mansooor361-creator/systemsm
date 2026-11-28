@@ -1215,3 +1215,13 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
   transition: background 0.12s, border-color 0.12s;
 }
 .sr-more:hover { background: var(--bg3); border-color: var(--accent); }
+
+/* v1.6.45: home = updates of the opened knowledge base; search results grouped by match field */
+.feed-titles { display: flex; flex-direction: column; gap: 2px; margin: 18px 0 14px; }
+.feed-titles .feed-title { margin: 0; }
+.feed-kb { font-size: 13px; color: var(--muted); }
+.feed-empty { padding: 24px 0; }
+.sr-group {
+  font-size: 13px; font-weight: 700; color: var(--muted);
+  margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+}
