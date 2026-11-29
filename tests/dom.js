@@ -2084,10 +2084,10 @@ function bootDom() {
   });
 
   console.log('\n— v1.6.53: professional legal tools —');
-  test('v1.6.53: the toolbox lists the 14 professional tools by category and opens them in the same tab', async () => {
+  test('v1.6.53/55: the toolbox lists the 15 professional tools by category and opens them in the same tab', async () => {
     App.openTab({ kind: 'tools', toolId: 'hub' });
     const cards = doc.querySelectorAll('.pro-card');
-    assert(cards.length === 14, 'fourteen tools, got ' + cards.length);
+    assert(cards.length === 15, 'fifteen tools (v1.6.55: correspondence check), got ' + cards.length);
     const tabs = App.tabs.length;
     [...cards].find(c => c.dataset.id === 'deadlines').click();
     assert(App.tabs.length === tabs && Tools.active === 'deadlines', 'same tab');
@@ -2359,6 +2359,44 @@ function bootDom() {
     App.showView('agents');
     Agents.render();
     assert(doc.getElementById('btnAiRecords'), 'records button in AI DaAIx header');
+  });
+
+  console.log('\n— v1.6.55: correspondence compliance check —');
+  test('v1.6.55: correspondence tool — screens, grounded AI verdict, conflict banner, sources', async () => {
+    const Corr = window.eval('Corr');
+    assert(Tools.list().some(t => t.id === 'correspondence'), 'listed as a tool');
+    const d0 = KB.kbs[0].documents[0];
+    App.settings.providers = [{ id: 'claude', name: 'Claude', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-x', enabled: true, hasKey: true }];
+    App.settings.llm = { providerId: 'claude', model: 'claude-x' };
+    window.daaixSettings = App.settings;
+    const prevCall = Agents.callLlm;
+    Agents.callLlm = async () => JSON.stringify({ verdict: 'none', summary: 'ملخص', findings: [{ s: 'S1', issue: 'يخالف النص', type: 'law', verdict: 'conflict', cites: [1], quote: 'نص', fix: 'صياغة بديلة' }, { s: 'S2', issue: 'بلا سند', type: 'law', verdict: 'conflict', cites: [] }] });
+    const prevActive = Agents.activeLlm;
+    Agents.activeLlm = () => ({ providerId: 'claude', model: 'claude-x', ready: true });
+    try {
+      const panel = doc.createElement('div');
+      ProRender.render_correspondence(panel);
+      panel.querySelector('#crText').value = 'نتعهد بتقديم هدية لموظف الهيئة مقابل تسريع الترخيص خلال 5 أيام. نرفق رقم الهوية 1012345678 للمدير.';
+      panel.querySelector('#crType').value = 'company-gov';
+      await panel.querySelector('#crRun').onclick();
+      const v = panel.querySelector('.corr-verdict');
+      assert(v && v.classList.contains('bad') && /تعارض/.test(v.textContent), 'conflict banner');
+      const res = await Corr.check({ text: 'نتعهد بتقديم هدية لموظف الهيئة. الثاني جملة طويلة بما يكفي للفحص.', type: 'gov', sender: 'company' });
+      assert(res.screens.some(s => s.id === 'benefit') && res.screens.some(s => s.id === 'commit'), 'deterministic screens');
+      assert(res.findings.find(f => f.s === 'S2').verdict === 'risk', 'a conflict without any cited text is downgraded');
+      assert(res.verdict === 'conflict', 'overall verdict follows the findings');
+      assert(/## (المصادر|الوثائق التي رُجع إليها)/.test(res.markdown) || !res.passages.length, 'sources appended');
+    } finally { Agents.callLlm = prevCall; Agents.activeLlm = prevActive; }
+  });
+  test('v1.6.55: /مراسلة in AI DaAIx runs the check; skill card present', async () => {
+    App.showView('agents');
+    Agents.render();
+    assert(doc.querySelector('.ai-skill-card[data-skill=correspondence]'), 'skill card');
+    doc.querySelector('.ai-skill-card[data-skill=correspondence]').click();
+    assert(doc.getElementById('agentInput').value.startsWith('/مراسلة'), 'command prefilled');
+    doc.getElementById('agentInput').value = '/مراسلة سعادة مدير عام الهيئة المحترم، نفيدكم بأننا نلتزم بتقديم المستندات خلال 30 يومًا.';
+    await Agents.send();
+    assert(doc.querySelector('#agentLog .corr-result .corr-verdict'), 'verdict rendered in chat');
   });
 
   await runAll();

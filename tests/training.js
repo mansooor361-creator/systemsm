@@ -34,10 +34,11 @@ vm.runInContext(`
   var KB = { kbs: [], get: () => null };
   var App = { settings: { training: {} }, toast() {} };
 `, ctx);
-['ai-quality.js', 'training.js', 'records.js'].forEach(f => {
-  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'js', f), 'utf8') + '\n;globalThis.AIQ=AIQ;globalThis.Training=typeof Training!=="undefined"?Training:null;globalThis.Records=typeof Records!=="undefined"?Records:null;', ctx, { filename: f });
+['ai-quality.js', 'training.js', 'records.js', 'correspondence.js'].forEach(f => {
+  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'js', f), 'utf8') + '\n;globalThis.AIQ=AIQ;globalThis.Training=typeof Training!=="undefined"?Training:null;globalThis.Records=typeof Records!=="undefined"?Records:null;globalThis.Corr=typeof Corr!=="undefined"?Corr:null;', ctx, { filename: f });
 });
 const { Training, Records } = ctx;
+const Corr = () => ctx.Corr;
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 (async () => {
@@ -121,6 +122,31 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
     ctx.App.settings.recordsAuto = true;
     await wait(400);
     assert(JSON.parse(disk.records).items.length === n, 'persisted');
+  });
+
+  console.log('\n\u2014 v1.6.55 correspondence compliance \u2014');
+  await test('screens detect personal data, benefits, competitor coordination, undertakings, deadlines', () => {
+    const C = Corr();
+    const ids = C.screens('نتعهد بتقديم هدية للموظف، ونتفق مع المنافس على تحديد الأسعار خلال 10 أيام، رقم الهوية 1098765432').map(s => s.id);
+    ['pdata', 'benefit', 'competition', 'commit', 'deadline'].forEach(id => assert(ids.includes(id), id + ' in ' + ids.join(',')));
+    assert(C.screens('نشكركم على تعاونكم المستمر').length === 0, 'clean letter has no screens');
+  });
+  await test('statements split; letter type guessed', () => {
+    const C = Corr();
+    assert(C.statements('السادة شركة المثال المحترمين.\nنفيدكم بأن العقد سينتهي قريبًا جدًا. نرجو التكرم بالرد خلال أسبوع من تاريخه.').length === 3);
+    assert(C.guessType('فضيلة رئيس المحكمة التجارية') === 'court');
+    assert(C.guessType('سعادة سفير جمهورية مصر العربية') === 'state');
+    assert(C.guessType('معالي وزير التجارة، تتقدم شركة المثال') === 'company-gov');
+    assert(C.isCommand('/مراسلة نص') && C.stripCommand('/مراسلة نص') === 'نص');
+  });
+  await test('report: verdict heading, findings table, protocol checklist, sources', () => {
+    const C = Corr();
+    const md = C.toMarkdown({ opts: { type: 'court', recipient: 'المحكمة' }, verdict: 'conflict', summary: 'خلاصة', ai: true, stmts: ['جملة أولى طويلة'], screens: [],
+      passages: [{ docId: 'p', docTitle: 'نظام المرافعات', articleNum: 'المادة 5', text: 'نص' }],
+      findings: [{ s: 'S1', issue: 'يخالف', type: 'law', verdict: 'conflict', cites: [1], policy: [], quote: 'نص', fix: 'بديل' }],
+      protocol: [{ id: 'ref', text: 'اذكر رقم القضية' }] });
+    assert(md.includes('## الحكم: يوجد تعارض') && md.includes('| جملة أولى طويلة | **تعارض** |') && md.includes('اذكر رقم القضية'), md);
+    assert(/## المصادر[\s\S]*نظام المرافعات/.test(md), 'sources at the end');
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

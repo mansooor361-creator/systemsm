@@ -166,6 +166,11 @@ const LEGAL_SKILLS = [
     } },
 
   /* ---------------- compliance & governance ---------------- */
+  { id: 'correspondence', cat: 'compliance', icon: '✉', agent: 'governance', special: 'correspondence',
+    label: { ar: 'فحص امتثال مراسلة', en: 'Correspondence compliance' },
+    desc: { ar: 'خطاب لدولة أو جهة حكومية، بريد لشركة، طلب للمحكمة: تعارض أو لا تعارض مع الأنظمة والسياسات والاتفاقيات.', en: 'A letter to a state or authority, an email, a court inquiry: conflict or no conflict with laws, policies and treaties.' },
+    hint: { ar: 'الصق نص المراسلة بعد /مراسلة', en: 'Paste the letter after /letter' },
+    prompt: { ar: '', en: '' } },
   { id: 'obligations', cat: 'compliance', icon: '✓', agent: 'governance',
     label: { ar: 'سجل الالتزامات النظامية', en: 'Obligations register' },
     desc: { ar: 'استخراج كل «يجب / يُحظر / مهلة» من النظام إلى سجل ضوابط.', en: 'Extract every duty, prohibition and deadline into a controls register.' },

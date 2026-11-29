@@ -694,6 +694,9 @@ const Agents = {
     if (sk.special === 'deliberate') {
       this.context = this.context.filter(c => c.type !== 'skill');
       input.value = (I18n.lang === 'en' ? '/deliberate ' : '/مداولة ');
+    } else if (sk.special === 'correspondence') {
+      this.context = this.context.filter(c => c.type !== 'skill');
+      input.value = (I18n.lang === 'en' ? '/letter ' : '/مراسلة ');
     } else {
       this.context = this.context.filter(c => c.type !== 'skill');
       this.context.push({ type: 'skill', id: sk.id, label: (sk.icon || '✨') + ' ' + sk.name, sub: I18n.t('ctxSkill') });
@@ -719,6 +722,18 @@ const Agents = {
         input.focus();
       };
       popup.appendChild(d);
+    }
+    if (typeof Corr !== 'undefined') {
+      const c = document.createElement('button');
+      c.className = 'ctx-item';
+      c.innerHTML = `<span>\u2709 ${esc(Corr.L('/مراسلة — فحص امتثال مراسلة', '/letter — correspondence compliance'))}</span>`;
+      c.onmousedown = (e) => {
+        e.preventDefault();
+        input.value = (I18n.lang === 'en' ? '/letter ' : '/\u0645\u0631\u0627\u0633\u0644\u0629 ');
+        popup.classList.add('hidden');
+        input.focus();
+      };
+      popup.appendChild(c);
     }
     this.commands().forEach(c => {
       const label = c.prompt[I18n.lang] || c.prompt.ar;
@@ -885,6 +900,27 @@ const Agents = {
     qEl.textContent = msg;
     log.appendChild(qEl);
     this.syncWelcome();
+
+    /* v1.6.55: "/مراسلة <letter>" — correspondence compliance check: conflict / no conflict */
+    if (typeof Corr !== 'undefined' && Corr.isCommand(msg)) {
+      const text = Corr.stripCommand(msg);
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-a corr-chat';
+      wrap.innerHTML = `<p class="hint">${esc(Corr.L('جارٍ فحص المراسلة مقابل الأنظمة واللوائح والسياسات والاتفاقيات…', 'Checking the letter against laws, regulations, policies and treaties…'))}</p>`;
+      log.appendChild(wrap);
+      try {
+        const res = await Corr.check({ text, type: Corr.guessType(text), sender: 'company', recipient: '', country: '', scopeDocIds: this.contextScopeIds() });
+        wrap.innerHTML = '';
+        wrap.appendChild(Corr.renderResult(res, wrap));
+        this.logs[this.current] = this.logs[this.current] || [];
+        this.logs[this.current].push({ q: msg, md: res.markdown, sources: [], citations: res.passages });
+      } catch (e) { wrap.innerHTML = `<p class="pro-warn">${esc(String(e && e.message || e))}</p>`; }
+      this.busy = false;
+      if (stopBtn) stopBtn.classList.add('hidden');
+      if (sendBtn) sendBtn.disabled = false;
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
 
     /* v1.6.48: "/مداولة <issue>" — several agents discuss the issue from the knowledge bases */
     if (typeof Deliberation !== 'undefined' && Deliberation.isCommand(msg)) {
