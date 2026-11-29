@@ -614,6 +614,23 @@ const App = {
       set('setSecBg' + n, this.settings['secBg' + n]);
       set('setSecBg' + n + 'c', this.settings['secBg' + n], '#000000');
     }
+    this.markUnsetSwatches();
+  },
+
+  /* v1.6.50: a colour left empty (= default) shows as an empty swatch, not as black */
+  markUnsetSwatches() {
+    const pane = document.getElementById('setPaneReading');
+    if (!pane) return;
+    pane.querySelectorAll('.tt-pair, .hbg-row').forEach(g => {
+      const hex = g.querySelector('.hbg-hex');
+      const col = g.querySelector('input[type=color]');
+      if (hex && col) col.classList.toggle('unset', !hex.value.trim());
+    });
+    if (!pane._swatchBound) {
+      pane._swatchBound = true;
+      pane.addEventListener('input', () => this.markUnsetSwatches());
+      pane.addEventListener('change', () => setTimeout(() => this.markUnsetSwatches(), 0));
+    }
   },
 
   /* wrap the content that follows each heading of level n (until the next
@@ -1080,7 +1097,7 @@ const App = {
         row.className = 'set-card';
         row.innerHTML = `
           <div class="sc-head">
-            <span class="sr-icon">${t.icon}</span>
+            <span class="sr-icon mono">${esc(t.glyph || t.icon)}</span>
             <div class="sr-main">
               <div class="sr-name">${esc(t.label)} <span class="cat-chip ${t.cat}">${esc(I18n.t('cat_' + t.cat))}</span></div>
               <div class="sr-desc">${esc(t.desc || '')}</div>
@@ -1125,6 +1142,7 @@ const App = {
       const pane = document.getElementById('setPane' + p.charAt(0).toUpperCase() + p.slice(1));
       if (pane) pane.classList.toggle('hidden', p !== id);
     });
+    if (id === 'reading') this.markUnsetSwatches();
   },
 
   bindSettingsTabs() {

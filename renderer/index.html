@@ -151,33 +151,36 @@
 
       <!-- Settings -->
       <section id="view-settings" class="view hidden">
-        <h2 data-i18n="settings"></h2>
         <!-- v1.6.42: Obsidian-style settings — vertical category sidebar on the start side (right in RTL), detail area beside it -->
         <div class="set-layout">
         <nav class="set-tabs set-nav" id="setTabs">
-          <input id="setNavSearch" class="set-nav-search" type="search" data-i18n-ph="search" autocomplete="off" />
+          <h2 class="set-nav-title" data-i18n="settings"></h2>
+          <input id="setNavSearch" class="set-nav-search" type="search" data-i18n-ph="setSearchPh" autocomplete="off" />
+          <div class="set-nav-group" data-i18n="setGrpGeneral"></div>
           <button class="set-tab active" data-set="settings" data-i18n="setNavAppearance"></button>
           <button class="set-tab" data-set="reading" data-i18n="readStyle"></button>
           <button class="set-tab" data-set="updates" data-i18n="setNavUpdates"></button>
+          <div class="set-nav-group" data-i18n="setGrpContent"></div>
           <button class="set-tab" data-set="kbs" data-i18n="setTabKbs"></button>
           <button class="set-tab" data-set="tools" data-i18n="setTabTools"></button>
+          <div class="set-nav-group" data-i18n="setGrpAi"></div>
           <button class="set-tab" data-set="ai" data-i18n="setTabAi"></button>
         </nav>
         <div class="set-detail">
         <div id="setPaneSettings" class="set-pane">
-        <!-- v1.6.28: general settings restyled as agents-style cards (same .set-card language as the AI/agents window; no IDs or behavior changed) -->
+          <div class="set-pane-head"><h3 data-i18n="setNavAppearance"></h3><p data-i18n="setDescAppearance"></p></div>
         <div class="settings-cards set-cards-settings">
           <div class="set-card">
-            <div class="sc-head"><span class="sr-icon mono">◐</span><div class="sr-main"><div class="sr-name" data-i18n="appearance"></div></div></div>
-            <div class="sc-foot factory-foot">
-              <button id="btnFactoryReset" class="ghost-btn" data-i18n="factoryReset"></button>
-            </div>
+            <div class="sc-head"><span class="sr-icon mono">◐</span><div class="sr-main"><div class="sr-name" data-i18n="setSecLangTheme"></div></div></div>
             <label><span data-i18n="language"></span>
               <select id="setLang"><option value="ar">العربية</option><option value="en">English</option></select>
             </label>
             <label><span data-i18n="theme"></span>
               <select id="setTheme"><option value="dark" data-i18n="dark"></option><option value="light" data-i18n="light"></option></select>
             </label>
+          </div>
+          <div class="set-card">
+            <div class="sc-head"><span class="sr-icon mono">Aa</span><div class="sr-main"><div class="sr-name" data-i18n="setSecFont"></div></div></div>
             <label><span data-i18n="fontFam"></span>
               <input id="setFontFam" list="fontFamList" placeholder="Segoe UI / Tahoma…" />
               <datalist id="fontFamList">
@@ -201,99 +204,110 @@
               <button id="btnFontResetHis" class="ghost-btn" data-i18n="fontReset"></button>
             </div>
           </div>
+          <div class="set-card set-card-danger">
+            <div class="sc-head"><span class="sr-icon mono">↺</span><div class="sr-main"><div class="sr-name" data-i18n="setSecReset"></div><div class="sr-sub" data-i18n="setSecResetDesc"></div></div></div>
+            <div class="sc-foot factory-foot">
+              <button id="btnFactoryReset" class="ghost-btn danger-btn" data-i18n="factoryReset"></button>
+            </div>
+          </div>
         </div>
         </div>
         <!-- v1.6.42: read-style card got its own category window -->
         <div id="setPaneReading" class="set-pane hidden">
+          <div class="set-pane-head"><h3 data-i18n="readStyle"></h3><p data-i18n="readStyleHint"></p></div>
         <div class="settings-cards set-cards-settings">
           <div class="set-card">
-            <div class="sc-head"><span class="sr-icon mono">#</span><div class="sr-main"><div class="sr-name" data-i18n="readStyle"></div></div></div>
-            <p class="hint"><span data-i18n="readStyleHint"></span></p>
+            <div class="sc-head"><span class="sr-icon mono">#</span><div class="sr-main"><div class="sr-name" data-i18n="setSecHeadings"></div></div></div>
             <div class="typo-table">
             <div class="tt-row tt-head">
               <span data-i18n="typoLvl"></span><span data-i18n="typoFont"></span><span data-i18n="typoSize"></span><span data-i18n="typoColor"></span><span data-i18n="typoBg"></span>
             </div>
             <div class="tt-row"><span class="mono">#</span>
-              <input id="setHFont1" type="text" list="fontFamList" />
-              <input id="setHSize1" type="number" min="10" max="48" />
+              <input id="setHFont1" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setHSize1" type="number" data-i18n-ph="typoDefault" min="10" max="48" />
               <span class="tt-pair"><input id="setHFg1" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHFg1c" type="color" /></span>
               <span class="tt-pair"><input id="setHBg1" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHBg1c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">##</span>
-              <input id="setHFont2" type="text" list="fontFamList" />
-              <input id="setHSize2" type="number" min="10" max="48" />
+              <input id="setHFont2" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setHSize2" type="number" data-i18n-ph="typoDefault" min="10" max="48" />
               <span class="tt-pair"><input id="setHFg2" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHFg2c" type="color" /></span>
               <span class="tt-pair"><input id="setHBg2" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHBg2c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">###</span>
-              <input id="setHFont3" type="text" list="fontFamList" />
-              <input id="setHSize3" type="number" min="10" max="48" />
+              <input id="setHFont3" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setHSize3" type="number" data-i18n-ph="typoDefault" min="10" max="48" />
               <span class="tt-pair"><input id="setHFg3" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHFg3c" type="color" /></span>
               <span class="tt-pair"><input id="setHBg3" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHBg3c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">####</span>
-              <input id="setHFont4" type="text" list="fontFamList" />
-              <input id="setHSize4" type="number" min="10" max="48" />
+              <input id="setHFont4" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setHSize4" type="number" data-i18n-ph="typoDefault" min="10" max="48" />
               <span class="tt-pair"><input id="setHFg4" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHFg4c" type="color" /></span>
               <span class="tt-pair"><input id="setHBg4" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHBg4c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">#####</span>
-              <input id="setHFont5" type="text" list="fontFamList" />
-              <input id="setHSize5" type="number" min="10" max="48" />
+              <input id="setHFont5" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setHSize5" type="number" data-i18n-ph="typoDefault" min="10" max="48" />
               <span class="tt-pair"><input id="setHFg5" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHFg5c" type="color" /></span>
               <span class="tt-pair"><input id="setHBg5" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHBg5c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">######</span>
-              <input id="setHFont6" type="text" list="fontFamList" />
-              <input id="setHSize6" type="number" min="10" max="48" />
+              <input id="setHFont6" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setHSize6" type="number" data-i18n-ph="typoDefault" min="10" max="48" />
               <span class="tt-pair"><input id="setHFg6" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHFg6c" type="color" /></span>
               <span class="tt-pair"><input id="setHBg6" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setHBg6c" type="color" /></span>
             </div>
             </div>
+          </div>
+          <div class="set-card">
+            <div class="sc-head"><span class="sr-icon mono">¶</span><div class="sr-main"><div class="sr-name" data-i18n="typoContent"></div></div></div>
             <div class="typo-table">
-              <div class="tt-title" data-i18n="typoContent"></div>
             <div class="tt-row tt-head">
               <span data-i18n="typoLvl"></span><span data-i18n="typoFont"></span><span data-i18n="typoSize"></span><span data-i18n="typoColor"></span><span data-i18n="typoBg"></span>
             </div>
             <div class="tt-row"><span class="mono">#</span><span class="tt-under" data-i18n="typoUnder"></span>
-              <input id="setSecFont1" type="text" list="fontFamList" />
-              <input id="setSecSize1" type="number" min="10" max="40" />
+              <input id="setSecFont1" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setSecSize1" type="number" data-i18n-ph="typoDefault" min="10" max="40" />
               <span class="tt-pair"><input id="setSecFg1" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecFg1c" type="color" /></span>
               <span class="tt-pair"><input id="setSecBg1" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecBg1c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">##</span><span class="tt-under" data-i18n="typoUnder"></span>
-              <input id="setSecFont2" type="text" list="fontFamList" />
-              <input id="setSecSize2" type="number" min="10" max="40" />
+              <input id="setSecFont2" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setSecSize2" type="number" data-i18n-ph="typoDefault" min="10" max="40" />
               <span class="tt-pair"><input id="setSecFg2" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecFg2c" type="color" /></span>
               <span class="tt-pair"><input id="setSecBg2" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecBg2c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">###</span><span class="tt-under" data-i18n="typoUnder"></span>
-              <input id="setSecFont3" type="text" list="fontFamList" />
-              <input id="setSecSize3" type="number" min="10" max="40" />
+              <input id="setSecFont3" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setSecSize3" type="number" data-i18n-ph="typoDefault" min="10" max="40" />
               <span class="tt-pair"><input id="setSecFg3" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecFg3c" type="color" /></span>
               <span class="tt-pair"><input id="setSecBg3" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecBg3c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">####</span><span class="tt-under" data-i18n="typoUnder"></span>
-              <input id="setSecFont4" type="text" list="fontFamList" />
-              <input id="setSecSize4" type="number" min="10" max="40" />
+              <input id="setSecFont4" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setSecSize4" type="number" data-i18n-ph="typoDefault" min="10" max="40" />
               <span class="tt-pair"><input id="setSecFg4" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecFg4c" type="color" /></span>
               <span class="tt-pair"><input id="setSecBg4" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecBg4c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">#####</span><span class="tt-under" data-i18n="typoUnder"></span>
-              <input id="setSecFont5" type="text" list="fontFamList" />
-              <input id="setSecSize5" type="number" min="10" max="40" />
+              <input id="setSecFont5" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setSecSize5" type="number" data-i18n-ph="typoDefault" min="10" max="40" />
               <span class="tt-pair"><input id="setSecFg5" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecFg5c" type="color" /></span>
               <span class="tt-pair"><input id="setSecBg5" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecBg5c" type="color" /></span>
             </div>
             <div class="tt-row"><span class="mono">######</span><span class="tt-under" data-i18n="typoUnder"></span>
-              <input id="setSecFont6" type="text" list="fontFamList" />
-              <input id="setSecSize6" type="number" min="10" max="40" />
+              <input id="setSecFont6" type="text" data-i18n-ph="typoDefault" list="fontFamList" />
+              <input id="setSecSize6" type="number" data-i18n-ph="typoDefault" min="10" max="40" />
               <span class="tt-pair"><input id="setSecFg6" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecFg6c" type="color" /></span>
               <span class="tt-pair"><input id="setSecBg6" type="text" class="hbg-hex" placeholder="#ffffff" /><input id="setSecBg6c" type="color" /></span>
             </div>
             </div>
+          </div>
+          <div class="set-card">
+            <div class="sc-head"><span class="sr-icon mono">▭</span><div class="sr-main"><div class="sr-name" data-i18n="paperBg"></div></div></div>
             <div class="hbg-grid">
-              <label class="hbg-row"><span data-i18n="paperBg"></span>
+              <label class="hbg-row"><span data-i18n="paperBgLbl"></span>
                 <input id="setPaperBgT" class="hbg-hex" type="text" placeholder="#ffffff" />
                 <input id="setPaperBgC" type="color" />
               </label>
@@ -306,9 +320,10 @@
         </div>
         <!-- v1.6.42: updates got its own category window -->
         <div id="setPaneUpdates" class="set-pane hidden">
+          <div class="set-pane-head"><h3 data-i18n="setNavUpdates"></h3><p data-i18n="setDescUpdates"></p></div>
         <div class="settings-cards set-cards-settings">
           <div class="set-card">
-            <div class="sc-head"><span class="sr-icon mono">⟳</span><div class="sr-main"><div class="sr-name" data-i18n="checkUpdates"></div></div></div>
+            <div class="sc-head"><span class="sr-icon mono">⟳</span><div class="sr-main"><div class="sr-name" data-i18n="setSecUpdateSrc"></div></div></div>
             <label><span data-i18n="updateUrl"></span>
               <input id="setUpdateUrl" type="url" />
             </label>
@@ -320,14 +335,15 @@
         </div>
         </div>
         <div id="setPaneKbs" class="set-pane hidden">
-          <p class="hint" data-i18n="kbPaneHint"></p>
-          <div class="kb-add-row">
-            <button id="btnKbSourceFolder" class="primary" data-i18n="srcFolder"></button>
-            <button id="btnKbSourceGithub" class="primary" data-i18n="srcGithub"></button>
-            <button id="btnKbSourceCloud" class="primary" data-i18n="srcCloud"></button>
-            <button id="btnKbSourcePlatform" class="primary" data-i18n="srcPlatform"></button>
-            <span id="kbAddStatus" class="update-status"></span>
+          <div class="set-pane-head"><h3 data-i18n="setTabKbs"></h3><p data-i18n="kbPaneHint"></p></div>
+          <div class="set-section-title" data-i18n="setSecAddSource"></div>
+          <div class="kb-add-row src-tiles">
+            <button id="btnKbSourceFolder" class="src-tile" data-src="folder" data-i18n="srcFolder"></button>
+            <button id="btnKbSourceGithub" class="src-tile" data-src="github" data-i18n="srcGithub"></button>
+            <button id="btnKbSourceCloud" class="src-tile" data-src="cloud" data-i18n="srcCloud"></button>
+            <button id="btnKbSourcePlatform" class="src-tile" data-src="platform" data-i18n="srcPlatform"></button>
           </div>
+          <span id="kbAddStatus" class="update-status"></span>
           <!-- v1.6.47: GitHub repository as a knowledge-base source -->
           <div id="kbGithubPanel" class="kb-platform-panel kb-github-panel hidden">
             <p class="hint" data-i18n="githubHint"></p>
@@ -347,16 +363,19 @@
             <div class="kb-progress-track"><div id="kbProgressBarFill"></div></div>
             <div id="kbProgressFile" class="hint"></div>
           </div>
+          <div class="set-section-title" data-i18n="setSecInstalledKbs"></div>
           <div id="kbSettingsList" class="settings-cards"></div>
         </div>
         <div id="setPaneTools" class="set-pane hidden">
-          <p class="hint" data-i18n="toolsPaneHint"></p>
+          <div class="set-pane-head"><h3 data-i18n="setTabTools"></h3><p data-i18n="toolsPaneHint"></p></div>
+
           <input id="setToolSearch" type="search" class="tools-search" data-i18n-ph="toolsSearchPh" />
           <div id="toolSettingsList" class="settings-cards"></div>
         </div>
         <!-- v1.6.39: the Agents pane is now two side-by-side windows (agents+models / skills) with the external connectors window below -->
         <div id="setPaneAi" class="set-pane hidden">
-          <p class="hint" data-i18n="aiPaneHint"></p>
+          <div class="set-pane-head"><h3 data-i18n="setTabAi"></h3><p data-i18n="aiPaneHint"></p></div>
+
           <div class="ai-grid">
             <div class="set-card ai-col">
               <div class="sc-head"><span class="sr-icon mono">◈</span><div class="sr-main"><div class="sr-name" data-i18n="agentsWin"></div></div></div>
@@ -366,7 +385,8 @@
               <div class="wide sep" data-i18n="delibTitle"></div>
               <p class="hint" data-i18n="delibHint"></p>
               <div id="delibSettings" class="settings-rows"></div>
-              <div class="wide sep" data-i18n="llmApi"></div>
+              <details class="set-adv">
+              <summary data-i18n="llmApi"></summary>
               <div class="settings-grid">
                 <label><span data-i18n="baseUrl"></span><input id="setLlmUrl" type="url" placeholder="https://api.openai.com/v1" /></label>
                 <label><span data-i18n="apiKey"></span><input id="setLlmKey" type="password" autocomplete="off" /></label>
@@ -383,6 +403,7 @@
                 <option value="mistral-large-latest"></option>
               </datalist>
               <p class="hint" data-i18n="llmHint"></p>
+              </details>
               <div class="wide sep" data-i18n="memoryTitle"></div>
               <div id="memoryList" class="cmd-list"></div>
               <div class="sc-foot">
@@ -391,11 +412,14 @@
             </div>
             <div class="set-card ai-col">
               <div class="sc-head"><span class="sr-icon mono">✦</span><div class="sr-main"><div class="sr-name" data-i18n="skillsWin"></div></div></div>
-              <div class="wide sep" data-i18n="customSkillsTitle"></div>
-              <div id="customSkillBuilder"></div>
-              <div id="customSkillList" class="cmd-list"></div>
               <div class="wide sep" data-i18n="aiSkillsTitle"></div>
               <div id="skillList" class="cmd-list"></div>
+              <div class="wide sep" data-i18n="customSkillsTitle"></div>
+              <div id="customSkillList" class="cmd-list"></div>
+              <details class="set-adv">
+              <summary data-i18n="skillBuilderOpen"></summary>
+              <div id="customSkillBuilder"></div>
+              </details>
             </div>
             <div class="set-card ai-col ai-connectors">
               <div class="sc-head"><span class="sr-icon mono">⇄</span><div class="sr-main"><div class="sr-name" data-i18n="connectorsTitle"></div></div></div>
