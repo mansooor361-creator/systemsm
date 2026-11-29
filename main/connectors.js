@@ -113,7 +113,7 @@ function mapItems(c, data) {
       summary: text ? { ar: text.slice(0, 280), en: text.slice(0, 280) } : undefined,
       body,
       sources: url ? [{ label: c.name || c.id, url }] : [],
-      versions: [{ v: 1, date, note: { ar: 'مستورد من ' + (c.name || c.id), en: 'Imported from ' + (c.name || c.id) } }]
+      versionHistory: [{ version: 1, date, change: { ar: 'مستورد من ' + (c.name || c.id), en: 'Imported from ' + (c.name || c.id) } }]
     };
   });
 }

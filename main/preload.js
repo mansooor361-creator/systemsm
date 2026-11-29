@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('daaix', {
   projectsLoad: (name) => ipcRenderer.invoke('projects:load', name),
   projectsDelete: (name) => ipcRenderer.invoke('projects:delete', name),
   skillExport: (name, markdown) => ipcRenderer.invoke('skills:export', name, markdown),
+  saveText: (name, text) => ipcRenderer.invoke('file:saveText', name, text),
   connPresets: () => ipcRenderer.invoke('conn:presets'),
   connRun: (c, q, o) => ipcRenderer.invoke('conn:run', c, q, o),
   connSetKey: (id, key) => ipcRenderer.invoke('conn:setKey', id, key),

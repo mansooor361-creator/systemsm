@@ -1123,7 +1123,8 @@ const App = {
     const wrap = document.getElementById('toolRail');
     if (!wrap) return;
     wrap.innerHTML = '';
-    Tools.list().filter(t => this.toolIsOn(t.id)).forEach(t => {
+    /* v1.6.53: professional tools live in the Legal toolbox; only its button joins the rail */
+    Tools.list().filter(t => this.toolIsOn(t.id) && (!t.pro || t.rail)).forEach(t => {
       const b = document.createElement('button');
       b.className = 'rail-btn tool-rail-btn mono';
       b.title = t.label;

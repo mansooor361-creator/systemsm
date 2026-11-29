@@ -90,6 +90,9 @@ function bootDom() {
   const Agents = window.eval('Agents');
   const Notes = window.eval('Notes');
   const KB = window.eval('KB');
+  const PRO_TOOLS = window.eval('PRO_TOOLS');
+  const ProRender = window.eval('ProRender');
+  const Pro = window.eval('Pro');
 
   console.log('\n— Boot (redesigned) —');
   test('boots; wide sidebar removed, narrow icon rail with home + kb icons', () => {
@@ -272,7 +275,7 @@ function bootDom() {
   test('enabled tools appear in the side rail with classic monochrome glyphs (v1.6.13)', () => {
     App.showView('home');
     const railBtns = [...doc.querySelectorAll('#toolRail .tool-rail-btn')];
-    assert(railBtns.length === 10, 'all enabled tools in rail, got ' + railBtns.length);
+    assert(railBtns.length === 11, 'enabled tools + the legal toolbox in the rail (v1.6.53), got ' + railBtns.length);
     assert(railBtns.every(b => b.classList.contains('mono')), 'rail tool icons are monochrome');
     assert(railBtns.every(b => b.title && b.title.length > 1), 'hover title shows tool name');
     assert(railBtns.every(b => b.textContent.codePointAt(0) < 0x1F000), 'classic glyphs, no color emoji');
@@ -284,7 +287,7 @@ function bootDom() {
   });
   test('contract tool: generates structure + analyzes clauses', () => {
     Tools.open('contract');
-    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 10, '10 tools now (consultant removed, OCR added)');
+    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 11, '10 tools + the legal toolbox (v1.6.53)');
     doc.getElementById('ctGen').click();
     const gen = doc.getElementById('ctOut').textContent;
     assert(gen.includes('أبجدية العقود'), 'contract alphabet in generated structure');
@@ -364,7 +367,7 @@ function bootDom() {
   test('enabled tools appear as monochrome icons in the rail; click opens the tool', () => {
     App.renderToolRail();
     const btns = doc.querySelectorAll('#toolRail .tool-rail-btn');
-    assert(btns.length === 10, 'all enabled tools in rail');
+    assert(btns.length === 11, 'all enabled tools + toolbox in rail');
     assert(btns[0].title.length > 2, 'tooltip shows tool name');
     btns[3].click();
     assert(!doc.getElementById('view-tools').classList.contains('hidden'), 'tool opens from rail');
@@ -469,18 +472,18 @@ function bootDom() {
     doc.getElementById('setToolSearch').value = '';
     App.renderToolSettings();
     rows = doc.querySelectorAll('#toolSettingsList .set-card');
-    assert(rows.length === 10, 'all 10 tools listed');
+    assert(rows.length === Tools.list().length, 'every tool listed, professional ones included');
     assert(rows[0].querySelector('.cat-chip'), 'category chip on tool row');
     const waRow = [...rows].find(r => r.textContent.includes('واتساب'));
     assert(waRow, 'whatsapp tool row found');
     waRow.querySelector('input').click();
     await new Promise(r => setTimeout(r, 50));
     const chips = [...doc.querySelectorAll('#toolsMenu .tool-chip')];
-    assert(chips.length === 9, 'disabled tool removed from tools menu (10 - 1)');
+    assert(chips.length === 10, 'disabled tool removed from tools menu (11 - 1)');
     assert(!chips.some(c => c.textContent.includes('واتساب')), 'whatsapp chip hidden');
     waRow.querySelector('input').click();
     await new Promise(r => setTimeout(r, 50));
-    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 10, 're-enabled');
+    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 11, 're-enabled');
   });
   test('v1.6.11: home tools section removed entirely (rail + settings only)', () => {
     assert(!doc.getElementById('homeToolCards'), 'home tool cards removed');
@@ -1188,7 +1191,7 @@ function bootDom() {
   test('v1.6.23: tools and KB settings render as stacked card grid', () => {
     App.renderToolSettings();
     App.renderKbSettings();
-    assert(doc.querySelectorAll('#toolSettingsList .set-card').length === 10, '10 tool cards');
+    assert(doc.querySelectorAll('#toolSettingsList .set-card').length === Tools.list().length, 'one card per tool');
     assert(doc.querySelectorAll('#kbSettingsList .set-card').length === KB.kbs.length, 'one card per KB');
     assert(doc.querySelector('#toolSettingsList .set-card .sc-foot .switch'), 'switch inside card footer');
   });
@@ -2076,6 +2079,60 @@ function bootDom() {
     assert(nsh.includes('ARPCache'), 'ARPCache delete present in the NSIS include');
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf-8'));
     assert(pkg.build.nsis.include === 'build/installer-include.nsh', 'nsis include configured in package.json');
+  });
+
+  console.log('\n— v1.6.53: professional legal tools —');
+  test('v1.6.53: the toolbox lists the 14 professional tools by category and opens them in the same tab', async () => {
+    App.openTab({ kind: 'tools', toolId: 'hub' });
+    const cards = doc.querySelectorAll('.pro-card');
+    assert(cards.length === 14, 'fourteen tools, got ' + cards.length);
+    const tabs = App.tabs.length;
+    [...cards].find(c => c.dataset.id === 'deadlines').click();
+    assert(App.tabs.length === tabs && Tools.active === 'deadlines', 'same tab');
+  });
+  test('v1.6.53: every professional tool renders without errors', () => {
+    PRO_TOOLS.forEach(t => { const p = doc.createElement('div'); ProRender['render_' + t.id](p); assert(p.querySelector('.pro-head'), t.id); });
+  });
+  test('v1.6.53: obligations are extracted with their type and article', () => {
+    const doc0 = { articles: [{ num: '5', text: 'يجب على صاحب العمل أن يدفع الأجر في موعده. ولا يجوز تشغيل الحدث ليلًا. ويعاقب المخالف بغرامة لا تزيد على خمسة آلاف.' }] };
+    const out = ProRender.extractObligations(doc0);
+    const types = out.map(o => o.type);
+    assert(types.includes('duty') && types.includes('prohibition') && types.includes('penalty'), JSON.stringify(types));
+    assert(out.every(o => /5/.test(o.article)), 'article kept');
+  });
+  test('v1.6.53: names match despite Arabic spelling variants; conflict check flags client vs opponent', async () => {
+    assert(Pro.similarity('مؤسسة النخبة', 'مؤسسه النخبه') === 1, 'taa marbuta / haa');
+    assert(Pro.similarity('Acme Trading LLC', 'Acme Trading L.L.C') > 0.75, 'punctuation');
+    assert(Pro.similarity('شركة الأفق', 'مؤسسة النخبة') < 0.5, 'different names');
+    App.settings.proParties = [{ id: 'p1', name: 'مؤسسة النخبة', role: 'opponent', matter: 'M-1' }];
+    App.openTab({ kind: 'tools', toolId: 'conflicts' });
+    doc.getElementById('cfName').value = 'مؤسسه النخبه';
+    doc.getElementById('cfRole').value = 'client';
+    doc.getElementById('cfCheck').click();
+    assert(/تعارض|conflict/i.test(doc.getElementById('cfOut').textContent), 'conflict flagged');
+  });
+  test('v1.6.53: deadlines — Gregorian days, Hijri months, weekend roll-forward, Hijri input', () => {
+    assert(ProRender.addPeriod('2026-11-29', 30, 'days', 'greg') === '2026-12-29', 'days');
+    assert(ProRender.addPeriod('2026-01-31', 1, 'months', 'greg') === '2026-02-28', 'end of month clamps');
+    const g = Pro.hijriToGreg(1448, 6, 10);
+    assert(/^2026-11-(1\d|2\d)$/.test(g), 'Hijri 1448/06/10 → Nov 2026, got ' + g);
+    const h = ProRender.addPeriod(g, 1, 'months', 'hijri');
+    const p = Pro.hijriParts(new Date(h + 'T12:00:00Z'));
+    assert(p.month === 7 && p.day === 10, 'one Hijri month later keeps the day');
+  });
+  test('v1.6.53: compare two versions finds changed, added and removed articles', () => {
+    const r = ProRender.compare('المادة (1)\nثماني ساعات.\n\nالمادة (2)\nشهري.\n\nالمادة (3)\nنشر.', 'المادة (1)\nسبع ساعات.\n\nالمادة (2)\nشهري.\n\nالمادة (4)\nعن بعد.');
+    const k = (x) => r.filter(u => u.kind === x).length;
+    assert(k('changed') === 1 && k('added') === 1 && k('removed') === 1 && k('same') === 1, JSON.stringify(r.map(u => u.kind)));
+    assert(/<del>ثماني<\/del>/.test(ProRender.wordDiff('ثماني ساعات', 'سبع ساعات')), 'word-level diff');
+  });
+  test('v1.6.53: risk matrix levels and the BI dashboard read the tool records', () => {
+    assert(ProRender.riskLevel(20) === 'high' && ProRender.riskLevel(9) === 'medium' && ProRender.riskLevel(4) === 'low');
+    App.settings.proObligations = [{ id: 'o1', status: 'done', type: 'duty' }, { id: 'o2', status: 'todo', type: 'duty' }];
+    App.settings.proRisks = [{ id: 'r1', likelihood: 5, impact: 4, status: 'open', area: 'data', risk: 'x' }];
+    App.openTab({ kind: 'tools', toolId: 'bi' });
+    const n = [...doc.querySelectorAll('.pro-kpi-n')].map(x => x.textContent);
+    assert(n[0] === '50%' && n[1] === '1', JSON.stringify(n));
   });
 
   console.log('\n— v1.6.51: document translation + live language switch —');

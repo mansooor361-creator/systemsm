@@ -23,7 +23,7 @@ const Tools = {
     const menu = document.getElementById('toolsMenu');
     menu.innerHTML = '';
     const enabled = (typeof App !== 'undefined' && App.settings && App.settings.toolEnabled) || {};
-    this.list().filter(t => enabled[t.id] !== false).forEach(t => {
+    this.list().filter(t => enabled[t.id] !== false && (!t.pro || t.rail)).forEach(t => {
       const chip = document.createElement('div');
       chip.className = 'tool-chip' + (this.active === t.id ? ' active' : '');
       chip.textContent = `${t.icon} ${t.label}`;

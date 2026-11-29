@@ -141,6 +141,16 @@ ipcMain.handle('llm:clearKey', (_e, providerId) => {
 });
 ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
 
+/* v1.6.53: save a text export (CSV, ICS, Markdown) chosen by the user */
+ipcMain.handle('file:saveText', async (_e, name, text) => {
+  const safe = String(name || 'export.txt').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120);
+  if (typeof text !== 'string' || text.length > 20e6) return { ok: false };
+  const res = await dialog.showSaveDialog(mainWindow, { defaultPath: safe });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(res.filePath, text, 'utf8');
+  return { ok: true, path: res.filePath };
+});
+
 /* v1.6.52: legal data API connectors (keys in the keychain as conn:<id>) */
 const Connectors = require('./connectors');
 ipcMain.handle('conn:presets', () => Connectors.PRESETS);
