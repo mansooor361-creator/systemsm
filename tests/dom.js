@@ -388,7 +388,7 @@ function bootDom() {
     assert(!popup.classList.contains('hidden'), 'popup visible for @');
     const skillItems = [...popup.querySelectorAll('.ctx-item')];
     assert(skillItems.length > 0, 'skill suggestions for @');
-    assert(skillItems.some(b => /Memo|Search|Letter/.test(b.textContent)), 'builtin skills listed in English');
+    assert(skillItems.some(b => /مذكرة|عقد|Memo|Contract/.test(b.textContent)), 'legal skills listed (v1.6.49: names in the interface language)');
     input.value = '#عمال';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
     popup = doc.getElementById('ctxPopup');
@@ -604,12 +604,12 @@ function bootDom() {
     assert(!agentList || agentList.classList.contains('hidden') || agentList.children.length === 0, 'agents list removed (v1.6.12)');
     assert(doc.getElementById('customSkillBuilder') && doc.getElementById('skillNameInput') && doc.getElementById('skillAgentSelect') && doc.getElementById('skillModelInput') && doc.getElementById('btnAddSkill'), 'custom skill builder present');
     assert(!doc.getElementById('commandList'), 'quick commands removed (v1.6.21)');
-    assert(doc.querySelectorAll('#skillList .cmd-item').length === 3, 'exactly 3 builtin skills listed');
+    assert(doc.querySelectorAll('#skillList .cmd-item').length === Agents.skills().length, 'every builtin legal skill listed (v1.6.49)');
+    assert(doc.querySelectorAll('#skillList .skill-cat-head').length === 5, 'grouped in five categories');
     assert(doc.getElementById('skillAutoInput'), 'automation option field in skill builder');
     const skillNames = [...doc.querySelectorAll('#skillList .cmd-name')].map(e => e.textContent.trim());
-    assert(skillNames.length === 3, 'skills listed (3 builtin)');
+    assert(skillNames.length === Agents.skills().length, 'skills listed');
     assert(skillNames.every(t => t.startsWith('@')), 'skills prefixed with @');
-    assert(!skillNames.some(t => /[؀-ۿ]/.test(t)), 'skill names in English only');
     const provNames = [...doc.querySelectorAll('#providerList .sr-name')].map(e => e.textContent);
     assert(provNames.length >= 4, 'providers listed');
     assert(!provNames.some(t => /[؀-ۿ]/.test(t)), 'provider names in English only');
@@ -628,7 +628,8 @@ function bootDom() {
     const btn = doc.querySelector('#skillList .cmd-run');
     btn.click();
     assert(!doc.getElementById('view-agents').classList.contains('hidden'), 'agents view opened');
-    assert(doc.getElementById('agentInput').value.length > 3, 'prompt prefilled');
+    assert(Agents.context.some(c => c.type === 'skill'), 'skill placed in the composer as a chip (v1.6.49)');
+    Agents.context = [];
   });
 
   console.log('\n— v1.6.3: markdown TOC tree, info strip, unified paper background —');
@@ -738,6 +739,7 @@ function bootDom() {
     assert(App.settings.activeProvider === 'openai', 'active provider persisted');
   });
   test('# trigger shows KB/doc autocomplete and adds a scoped chip', () => {
+    Agents.context = [];
     Agents.open('consultant');
     const input = doc.getElementById('agentInput');
     input.value = '#عمل';
@@ -1148,7 +1150,7 @@ function bootDom() {
   });
   test('v1.6.23: builtin skill rows have run + edit + hide buttons', () => {
     const rows = doc.querySelectorAll('#skillList .cmd-item');
-    assert(rows.length === 3, 'three builtin skills listed');
+    assert(rows.length === Agents.skills().length, 'all builtin skills listed');
     rows.forEach(r => {
       assert(r.querySelector('.cmd-run'), 'run button');
       assert(r.querySelector('.skill-edit'), 'edit button');
