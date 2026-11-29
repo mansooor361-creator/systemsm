@@ -758,15 +758,14 @@ const App = {
       window.daaix.openExternal('https://smartk-ai.com/');
     };
     document.getElementById('globalSearch').addEventListener('input', () => {
-      /* v1.6.44: NO live popup while typing. The only live refresh happens when
-         the current page IS already the results page — then the in-page list
-         refines itself with every character (no history push, no popup). */
+      /* v1.6.56: results are shown ONLY on Enter — typing no longer re-runs the search on
+         every character (that re-sorted thousands of results while the words were still
+         incomplete). On the results page a hint shows that Enter applies the new text. */
       const t = this.tabs.find(x => x.id === this.activeTab);
-      const tip = t && t.hist && t.hist[t.hIdx];
-      if (t && t.kind === 'search') {
-        const v = document.getElementById('globalSearch').value.trim();
-        if (v.length >= 2) { t.query = v; if (tip && tip.kind === 'search') tip.query = v; this.search(v); }
-      }
+      const hint = document.getElementById('srEnterHint');
+      if (!hint) return;
+      const v = document.getElementById('globalSearch').value.trim();
+      hint.classList.toggle('hidden', !(t && t.kind === 'search' && v.length >= 2 && v !== (this._lastQuery || '')));
     });
     document.getElementById('globalSearch').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -775,6 +774,9 @@ const App = {
         e.preventDefault();
         const q = document.getElementById('globalSearch').value.trim();
         if (q.length < 2) return;
+        const t = this.tabs.find(x => x.id === this.activeTab);
+        const tip = t && t.hist && t.hist[t.hIdx];
+        if (t && t.kind === 'search' && tip && tip.kind === 'search' && tip.query === q) { this.search(q); return; }
         this.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: q });
       }
     });
@@ -2427,7 +2429,8 @@ const App = {
         `<button class="sr-cat sr-kb ${this.searchKb === id ? 'active' : ''}" data-kb="${esc(id)}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>` : ''}
       <div class="sr-cats">${cats.map(([c, label, n]) =>
         `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>
-      <div class="sr-count">${results.length} ${I18n.t('docsMatched')} \u00b7 ${matchCount(results)} ${I18n.t('matchesFound')}</div>`;
+      <div class="sr-count">${results.length} ${I18n.t('docsMatched')} \u00b7 ${matchCount(results)} ${I18n.t('matchesFound')}</div>
+      <div id="srEnterHint" class="sr-enter-hint hidden">${esc(I18n.t('srEnterHint'))}</div>`;
     head.querySelectorAll('.sr-cat[data-cat]').forEach(b => {
       b.onclick = () => { this.searchCat = b.dataset.cat; this.search(q); };
     });
@@ -2465,12 +2468,19 @@ const App = {
        then partial matches (tiers 1-2 / 3-4 / 5-6 from KB.search) */
     const moreBefore = box.querySelector('.sr-more');
     results.slice(from, to).forEach(r => {
-      const g = r.tier == null ? null : (r.tier <= 2 ? 'title' : r.tier <= 4 ? 'content' : 'partial');
+      /* v1.6.56: finer groups — exact title, title containing the text (least added first),
+         title with all the words, then content headings, content text, content words, partial */
+      const g = r.rank != null
+        ? ({ 1: 'srGrpExact', 2: 'srGrpTitlePhrase', 3: 'srGrpTitlePhrase', 4: 'srGrpTitleWords', 5: 'srGrpHeading', 6: 'srGrpBody', 7: 'srGrpBodyWords' })[r.rank] || 'srGroupPartial'
+        : (r.tier == null ? null : (r.tier <= 2 ? 'srGroupTitle' : r.tier <= 4 ? 'srGroupContent' : 'srGroupPartial'));
       if (g && g !== this._srGroup) {
         this._srGroup = g;
         const h = document.createElement('div');
         h.className = 'sr-group';
-        h.textContent = I18n.t(g === 'title' ? 'srGroupTitle' : g === 'content' ? 'srGroupContent' : 'srGroupPartial');
+        const cnt = results.filter(x => (x.rank != null
+          ? (({ 1: 'srGrpExact', 2: 'srGrpTitlePhrase', 3: 'srGrpTitlePhrase', 4: 'srGrpTitleWords', 5: 'srGrpHeading', 6: 'srGrpBody', 7: 'srGrpBodyWords' })[x.rank] || 'srGroupPartial')
+          : null) === g).length;
+        h.innerHTML = `${esc(I18n.t(g))}${r.rank != null ? ` <span class="sr-group-n">${cnt}</span>` : ''}`;
         box.insertBefore(h, moreBefore);
       }
       box.insertBefore(this.buildSearchItem(r), moreBefore);

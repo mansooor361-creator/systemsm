@@ -306,5 +306,35 @@ test('noise cut: results far below the best hit are dropped', () => {
   assert(r.every(x => x.score >= best * 0.12), 'all results above relative threshold');
 });
 
+console.log('\n— v1.6.56: title first by least addition, then content by exactness —');
+test('v1.6.56: exact title, then title starting with / containing the text (least added), then content', () => {
+  const mini = { kbs: [{ id: 'k', name: { ar: 'k', en: 'k' }, documents: [
+    { id: 'amend', type: 'decision', title: { ar: 'تعديل بعض مواد نظام العمل', en: 'a' }, body: 'نظام العمل '.repeat(30) },
+    { id: 'circ', type: 'circular', title: { ar: 'تعميم بشأن نظام العمل', en: 'b' }, body: 'نظام العمل نظام العمل' },
+    { id: 'law', type: 'law', title: { ar: 'نظام العمل', en: 'c' }, body: 'المادة الأولى يسمى هذا النظام' },
+    { id: 'exec', type: 'regulation', title: { ar: 'اللائحة التنفيذية لنظام العمل', en: 'd' }, body: 'نص' },
+    { id: 'curr', type: 'law', title: { ar: 'نظام العملات', en: 'e' }, body: 'نص' },
+    { id: 'start', type: 'law', title: { ar: 'نظام العمل البحري', en: 'f' }, body: 'نص' },
+    { id: 'head', type: 'law', title: { ar: 'نظام التأمينات', en: 'g' }, body: '### أحكام نظام العمل\nيطبق نظام العمل على' },
+    { id: 'body', type: 'law', title: { ar: 'نظام آخر', en: 'h' }, body: 'وفق نظام العمل ولنظام العمل ونظام العمل' },
+    { id: 'words', type: 'law', title: { ar: 'نظام ثالث', en: 'i' }, body: 'العمل في هذا النظام' }
+  ] }] };
+  KB.load(mini);
+  const ids = KB.search('نظام العمل').map(r => r.doc.id);
+  assert(ids.join(',') === 'law,start,exec,circ,amend,curr,head,body,words', ids.join(','));
+  KB.load(sample);
+});
+test('v1.6.56: phrase on whole words — «نظام العمل» is not «نظام العملات»; prefixed forms count', () => {
+  const mini = { kbs: [{ id: 'k', name: { ar: 'k', en: 'k' }, documents: [
+    { id: 'curr', type: 'law', title: { ar: 'نظام العملات', en: 'a' }, body: 'نص' },
+    { id: 'pref', type: 'regulation', title: { ar: 'اللائحة التنفيذية لنظام العمل', en: 'b' }, body: 'نص' }
+  ] }] };
+  KB.load(mini);
+  const r = KB.search('نظام العمل');
+  assert(r.find(x => x.doc.id === 'pref').rank === 3, 'لنظام العمل contains the phrase');
+  assert(r.find(x => x.doc.id === 'curr').rank === 4, 'العملات is only a word form');
+  KB.load(sample);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

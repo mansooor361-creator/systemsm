@@ -1981,7 +1981,9 @@ function bootDom() {
     KB.rebuild();
     const res = KB.search('\u0646\u0638\u0627\u0645 \u0627\u0644\u0639\u0645\u0644');
     const ids = res.map(r => r.doc.id);
-    assert(ids[0] === 'd43-title', 'title-phrase document ranks FIRST');
+    /* v1.6.56: the exact title («نظام العمل») comes first, then titles that add the least */
+    assert(ids[0] === 'sa-labor-law' || ids[0] === 'd43-title', 'title-phrase document ranks FIRST, got ' + ids[0]);
+    assert(ids.indexOf('d43-title') < ids.indexOf('d43-body'), 'title before body');
     assert(ids.includes('d43-body') && ids.includes('d43-partial'), 'body-phrase and partial docs appear');
     assert(ids.indexOf('d43-body') < ids.indexOf('d43-partial'), 'full literal match ranks before the partial one');
     assert(typeof res.total === 'number' && res.total >= 3, 'real total reported on the result list');
@@ -2397,6 +2399,25 @@ function bootDom() {
     doc.getElementById('agentInput').value = '/مراسلة سعادة مدير عام الهيئة المحترم، نفيدكم بأننا نلتزم بتقديم المستندات خلال 30 يومًا.';
     await Agents.send();
     assert(doc.querySelector('#agentLog .corr-result .corr-verdict'), 'verdict rendered in chat');
+  });
+
+  console.log('\n— v1.6.56: search ranking and Enter-only results —');
+  test('v1.6.56: typing on the results page does not re-run the search; Enter does', () => {
+    const input = doc.getElementById('globalSearch');
+    input.value = 'نظام العمل';
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: input.value.trim() });
+    const box = doc.getElementById('searchResults');
+    const firstBefore = box.querySelector('.sr-item .t').textContent;
+    assert(box.querySelector('.sr-group'), 'group headers shown');
+    assert(/مطابق/.test(box.querySelector('.sr-group').textContent), 'first group is the exact title: ' + box.querySelector('.sr-group').textContent);
+    input.value = 'مكافأة نهاية الخدمة';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert(box.querySelector('.sr-item .t').textContent === firstBefore, 'results unchanged while typing');
+    assert(!doc.getElementById('srEnterHint').classList.contains('hidden'), 'Enter hint shown');
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    assert(doc.querySelector('#searchResults .sr-query').textContent.includes('مكافأة نهاية الخدمة'), 'Enter shows the new results');
+    input.value = '';
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
   });
 
   await runAll();

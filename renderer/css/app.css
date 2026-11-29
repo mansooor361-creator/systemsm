@@ -2005,3 +2005,7 @@ h2.tool-title { font-size: 20px; margin: 0 0 6px; }
 .corr-adv summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .corr-revised textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.9; }
 .corr-chat .pro-actions { justify-content: flex-start; }
+
+/* v1.6.56: finer result groups + Enter hint */
+.sr-group .sr-group-n { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--bg3); border-radius: 999px; padding: 0 8px; margin-inline-start: 6px; }
+.sr-enter-hint { font-size: 12.5px; color: var(--accent); margin-top: 6px; }

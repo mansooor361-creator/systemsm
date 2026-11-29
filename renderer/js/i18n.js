@@ -379,12 +379,18 @@ const I18N = {
 Object.assign(I18N.ar, {
   setNavTraining: 'تدريب الوكلاء', setDescTraining: 'منهجية تدريب الوكلاء: أمثلة معتمدة بمراجعة بشرية، أنماط تدريب يخترعها الوكلاء من الأسئلة وقاعدة المعرفة، تقييم مستمر، مسرد، فهرس متجهات، وتصدير للضبط الدقيق.',
   setNavRecords: 'سجلات الدراسات والمشاريع', setDescRecords: 'كل إجابة ومهارة ومداولة وتحليل أداة تُحفظ تلقائيًا مع مشروعها ومصادرها — ابحث فيها وحوّلها إلى دراسة وصدّر ملف المشروع.',
-  aiRecords: 'السجلات', wikiNotFound: 'لم يُعثر على الوثيقة'
+  aiRecords: 'السجلات', wikiNotFound: 'لم يُعثر على الوثيقة',
+  srGrpExact: 'العنوان مطابق للنص المبحوث عنه', srGrpTitlePhrase: 'العنوان يتضمن النص — الأقل زيادة أولًا', srGrpTitleWords: 'العنوان يتضمن كلمات البحث',
+  srGrpHeading: 'النص في عناوين المواد والأبواب', srGrpBody: 'النص في المتن — الأكثر تكرارًا أولًا', srGrpBodyWords: 'كلمات البحث في المتن — الأقرب تجاورًا أولًا',
+  srEnterHint: 'اضغط Enter لعرض نتائج النص الجديد'
 });
 Object.assign(I18N.en, {
   setNavTraining: 'Agent training', setDescTraining: 'How the agents are trained: human-reviewed gold examples, training patterns the agents invent from questions and the knowledge base, continuous evaluation, a glossary, a vector index and fine-tuning export.',
   setNavRecords: 'Studies & projects log', setDescRecords: 'Every answer, skill, deliberation and tool analysis is saved automatically with its project and sources — search it, promote it to a study, export a project dossier.',
-  aiRecords: 'Records', wikiNotFound: 'Document not found'
+  aiRecords: 'Records', wikiNotFound: 'Document not found',
+  srGrpExact: 'Title is exactly the searched text', srGrpTitlePhrase: 'Title contains the text — least added first', srGrpTitleWords: 'Title contains the search words',
+  srGrpHeading: 'Text in article and chapter headings', srGrpBody: 'Text in the content — most frequent first', srGrpBodyWords: 'Search words in the content — closest together first',
+  srEnterHint: 'Press Enter to show results for the new text'
 });
 
 const I18n = {
