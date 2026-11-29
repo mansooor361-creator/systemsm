@@ -2404,13 +2404,21 @@ function bootDom() {
   console.log('\n— v1.6.56: search ranking and Enter-only results —');
   test('v1.6.56: typing on the results page does not re-run the search; Enter does', () => {
     const input = doc.getElementById('globalSearch');
+    KB.kbs.push({ id: 'k56', name: { ar: 'ترتيب البحث', en: 'ranking' }, documents: [
+      { id: 'd56-amend', title: { ar: 'تعديل بعض مواد لائحة التجربة الخاصة', en: 'x' }, type: 'decision', body: 'لائحة التجربة الخاصة '.repeat(20) },
+      { id: 'd56-exact', title: { ar: 'لائحة التجربة الخاصة', en: 'x' }, type: 'regulation', body: 'نص المادة الأولى' },
+      { id: 'd56-body', title: { ar: 'نظام آخر للتجربة', en: 'x' }, type: 'law', body: 'وفق لائحة التجربة الخاصة' }
+    ] });
+    KB.rebuild();
     App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
-    input.value = 'نظام العمل';
+    input.value = 'لائحة التجربة الخاصة';
     App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: input.value.trim() });
     const box = doc.getElementById('searchResults');
     const firstBefore = box.querySelector('.sr-item .t').textContent;
     assert(box.querySelector('.sr-group'), 'group headers shown');
     assert(/مطابق/.test(box.querySelector('.sr-group').textContent), 'first group is the exact title: ' + box.querySelector('.sr-group').textContent);
+    const order = [...box.querySelectorAll('.sr-item .t')].map(t => t.textContent);
+    assert(order[0] === 'لائحة التجربة الخاصة' && order.indexOf('تعديل بعض مواد لائحة التجربة الخاصة') < order.indexOf('نظام آخر للتجربة'), order.join(' | '));
     input.value = 'مكافأة نهاية الخدمة';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert(box.querySelector('.sr-item .t').textContent === firstBefore, 'results unchanged while typing');
