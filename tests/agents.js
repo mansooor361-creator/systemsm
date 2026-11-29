@@ -28,9 +28,10 @@ const EXPORTS = {
   'kb.js': 'globalThis.KB=KB;',
   'retrieval.js': 'globalThis.Retrieval=Retrieval;',
   'calculators.js': 'globalThis.Calc=Calc;',
+  'skills.js': '',
   'agents.js': 'globalThis.Agents=Agents;globalThis.AGENTS=AGENTS;'
 };
-['i18n.js', 'kb.js', 'retrieval.js', 'calculators.js', 'agents.js'].forEach(f => {
+['i18n.js', 'kb.js', 'retrieval.js', 'calculators.js', 'skills.js', 'agents.js'].forEach(f => {
   vm.runInContext(
     fs.readFileSync(path.join(root, 'renderer', 'js', f), 'utf8') + '\n;' + EXPORTS[f],
     ctx, { filename: f });
@@ -109,14 +110,14 @@ test('skillFromMarkdown tolerates CRLF and files without frontmatter', () => {
   const plain = Agents.skillFromMarkdown('# Just instructions\nDo X');
   assert(plain.name === '' && plain.instructions.includes('Do X'));
 });
-test('builtin skills are exactly the 3 prompt-based skills (x-search, memo, writing)', () => {
+test('v1.6.49: builtin skills are the legal catalog, old ids kept (x-search, memo, writing)', () => {
   const ids = Agents.skills().map(sk => sk.id);
-  assert(ids.length === 3, 'exactly 3 builtin skills, got: ' + ids.join(','));
-  ['x-search', 'memo', 'writing'].forEach(id => assert(ids.includes(id), id + ' present'));
-  assert(!ids.includes('doc-analysis') && !ids.includes('governance'), 'old builtin skills removed');
+  assert(ids.length >= 15, 'legal catalog loaded, got: ' + ids.join(','));
+  ['x-search', 'memo', 'writing', 'reg-redraft', 'bylaw', 'alignment', 'contract-review', 'contract-draft', 'ruling'].forEach(id => assert(ids.includes(id), id + ' present'));
+  assert(new Set(ids).size === ids.length, 'ids unique');
+  Agents.skills().forEach(sk => assert(sk.label.ar && sk.label.en && sk.cat && sk.agent, sk.id + ' complete'));
   const xs = Agents.skills().find(sk => sk.id === 'x-search');
   assert(xs.icon === '\u2315', 'monochrome lens glyph');
-  assert(xs.label.en === 'Search on X' && xs.label.ar.includes('X'), 'bilingual labels');
 });
 
 test('allSkills merges builtin skills with custom skills from settings', () => {
