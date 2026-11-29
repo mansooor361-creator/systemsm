@@ -220,8 +220,7 @@ const Chat = {
       scopeIds = ids.size ? ids : new Set(['__none__']);
     }
     const llmOpts = { scopeDocIds: scopeIds };
-    const llm = (window.daaixSettings && window.daaixSettings.llm) || {};
-    if (llm.apiKey && llm.baseUrl) {
+    if (Agents.activeLlm().ready) {
       const res = await Retrieval.llmAnswer(query, llmOpts);
       if (res) return res;
     }
@@ -1389,6 +1388,7 @@ const App = {
         },
         connectors: this.readConnectors(),
         providers: this.readProviders(),
+        deliberation: this.readDelibSettings(),
         activeProvider: (document.querySelector('input[name=activeProvider]:checked') || {}).value || ''
       };
       this.settings = await window.daaix.settingsSet(patch);
@@ -1520,8 +1520,8 @@ const App = {
     const llm = skill.model ? Object.assign({}, llmBase, { model: skill.model }) : llmBase;
     const brief = skill.instructions ? (skill.instructions + '\n\n' + selText) : selText;
     let result;
-    if (llm.apiKey && llm.baseUrl) {
-      result = await Agents.llmRun(agent, { message: brief }, brief, kbRes, []);
+    if (llm.ready) {
+      result = await Agents.llmRun(agent, { message: brief }, brief, kbRes, [], llm);
     } else {
       result = Agents.extractiveRun(agent, { message: brief }, kbRes, []);
     }
@@ -1628,21 +1628,38 @@ const App = {
         id: p.id, name: p.name, baseUrl: p.baseUrl || '', model: p.model || '', apiKey: '', enabled: true
       }));
     }
-    const active = this.settings.activeProvider || '';
+    /* v1.6.48: model names retired by the providers move to current ones */
+    const RETIRED = { 'claude-sonnet-4': 'claude-sonnet-5-5', 'gemini-2.0-flash': 'gemini-2.5-flash' };
+    this.settings.providers.forEach(p => { if (RETIRED[p.model]) p.model = RETIRED[p.model]; });
+    const active = this.settings.activeProvider || 'claude';
     list.innerHTML = '';
     this.settings.providers.forEach((p) => {
       const name = p.name.en || p.name.ar;
       const row = document.createElement('div');
       row.className = 'settings-row provider-row';
+      row.dataset.id = p.id;
+      const keyPh = p.hasKey ? I18n.t('keySaved') : I18n.t('apiKey');
       row.innerHTML = `
         <label class="check-item prov-active" title="${esc(I18n.t('activeProvider'))}"><input type="radio" name="activeProvider" value="${esc(p.id)}" ${active === p.id ? 'checked' : ''} /></label>
         <div class="sr-main">
-          <div class="sr-name">${esc(name)}</div>
+          <div class="sr-name">${esc(name)}${p.hasKey ? ' <span class="key-ok mono" title="' + esc(I18n.t('keySaved')) + '">\u2713</span>' : ''}</div>
           <input type="url" data-p="baseUrl" placeholder="https://api.example.com/v1" value="${esc(p.baseUrl || '')}" />
-          <input type="password" data-p="apiKey" placeholder="${esc(I18n.t('apiKey'))}" value="${esc(p.apiKey || '')}" autocomplete="off" />
-          <input type="text" data-p="model" placeholder="${esc(I18n.t('model'))}" value="${esc(p.model || '')}" />
+          <div class="key-line">
+            <input type="password" data-p="apiKey" placeholder="${esc(keyPh)}" value="" autocomplete="off" />
+            ${p.hasKey ? `<button type="button" class="ghost-btn key-clear" title="${esc(I18n.t('keyClear'))}">\u2715</button>` : ''}
+          </div>
+          <input type="text" data-p="model" list="modelPresets" placeholder="${esc(I18n.t('model'))}" value="${esc(p.model || '')}" />
         </div>
         <label class="switch"><input type="checkbox" data-p="enabled" ${p.enabled !== false ? 'checked' : ''} /><span class="sl"></span></label>`;
+      const clr = row.querySelector('.key-clear');
+      if (clr) clr.onclick = async () => {
+        await window.daaix.llmClearKey(p.id);
+        this.settings = await window.daaix.settingsGet();
+        window.daaixSettings = this.settings;
+        this.renderProviderList();
+        this.renderDelibSettings();
+        this.toast(I18n.t('keyCleared'));
+      };
       list.appendChild(row);
     });
   },
@@ -1664,8 +1681,49 @@ const App = {
     });
   },
 
+  /* v1.6.48: who takes part in an agent deliberation, and on which provider */
+  renderDelibSettings() {
+    const box = document.getElementById('delibSettings');
+    if (!box || typeof Deliberation === 'undefined') return;
+    const cfg = Deliberation.config();
+    const provs = this.settings.providers || [];
+    const lang = I18n.lang === 'en' ? 'en' : 'ar';
+    box.innerHTML = '';
+    Deliberation.roles().forEach(r => {
+      const row = document.createElement('div');
+      row.className = 'settings-row delib-row';
+      row.dataset.role = r.id;
+      const opts = provs.map(p => `<option value="${esc(p.id)}" ${cfg.assign[r.id] === p.id ? 'selected' : ''}>${esc(p.name[lang] || p.name.en || p.id)}${p.hasKey ? '' : ' \u2014 \u2026'}</option>`).join('');
+      row.title = r.brief[lang];
+      row.innerHTML = `<span class="sr-icon mono">${r.icon}</span>
+        <div class="sr-main"><div class="sr-name">${esc(r.name[lang])}</div></div>
+        <select data-d="provider">${opts}</select>
+        ${r.id === 'chair' ? '' : `<label class="switch" title="${esc(I18n.t('delibMember'))}"><input type="checkbox" data-d="enabled" ${cfg.enabled[r.id] ? 'checked' : ''} /><span class="sl"></span></label>`}`;
+      box.appendChild(row);
+    });
+    const rounds = document.createElement('div');
+    rounds.className = 'settings-row delib-rounds';
+    rounds.innerHTML = `<div class="sr-main"><div class="sr-name">${esc(I18n.t('delibRounds'))}</div></div>
+      <select id="delibRounds">${[1, 2, 3].map(n => `<option value="${n}" ${cfg.rounds === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    box.appendChild(rounds);
+  },
+
+  readDelibSettings() {
+    const box = document.getElementById('delibSettings');
+    if (!box) return this.settings.deliberation;
+    const roles = {}, enabled = {};
+    box.querySelectorAll('.delib-row').forEach(row => {
+      roles[row.dataset.role] = row.querySelector('[data-d=provider]').value;
+      const en = row.querySelector('[data-d=enabled]');
+      enabled[row.dataset.role] = en ? en.checked : true;
+    });
+    const r = document.getElementById('delibRounds');
+    return { roles, enabled, rounds: r ? parseInt(r.value, 10) : 2 };
+  },
+
   renderAiSettings() {
     this.renderProviderList();
+    this.renderDelibSettings();
     const agentList = document.getElementById('agentSettingsList');
     if (agentList) {
       agentList.innerHTML = '';
@@ -1937,9 +1995,11 @@ const App = {
     document.getElementById('setUpdateUrl').value = this.settings.updateUrl || '';
     const llm = this.settings.llm || {};
     document.getElementById('setLlmUrl').value = llm.baseUrl || '';
-    document.getElementById('setLlmKey').value = llm.apiKey || '';
+    document.getElementById('setLlmKey').value = '';
+    document.getElementById('setLlmKey').placeholder = llm.hasKey ? I18n.t('keySaved') : '';
     document.getElementById('setLlmModel').value = llm.model || '';
     this.renderProviderList();
+    this.renderDelibSettings();
     this.renderConnectors();
   },
 
@@ -2416,6 +2476,25 @@ const App = {
         (kb.documents || []).forEach(d => ids.add(d.id));
       }
     });
+    /* v1.6.48: "/مداولة <issue>" here too — the open document and the chips are searched first */
+    if (typeof Deliberation !== 'undefined' && Deliberation.isCommand(q)) {
+      Agents.stopRequested = false;
+      const r = await Deliberation.run(q, log, { scopeIds: ids });
+      const box = log.lastElementChild;
+      if (box && r && r.markdown && box.classList.contains('delib')) {
+        const save = document.createElement('button');
+        save.className = 'act-icon mono';
+        save.title = I18n.t('importToNotes');
+        save.textContent = '\u2935';
+        save.onclick = async () => { await window.daaix.notesSave({ id: 'deliberation-' + Date.now(), markdown: r.markdown }); this.toast(I18n.t('noteSaved') + ' \u2713'); };
+        const acts = document.createElement('div');
+        acts.className = 'answer-actions';
+        acts.appendChild(save);
+        box.appendChild(acts);
+      }
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
     const res = await Chat.answer(q, { scopeDocIds: ids });
     const aEl = document.createElement('div');
     aEl.className = 'chat-a';

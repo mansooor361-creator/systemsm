@@ -150,9 +150,9 @@ const AI_SKILLS = [
 
 const AI_PROVIDERS = [
   { id: 'openai', name: { ar: 'أوبن أي', en: 'OpenAI' }, baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  { id: 'claude', name: { ar: 'كلاود', en: 'Claude' }, baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4' },
+  { id: 'claude', name: { ar: 'كلاود', en: 'Claude' }, baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5' },
   { id: 'deepseek', name: { ar: 'ديب سيك', en: 'DeepSeek' }, baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  { id: 'gemini', name: { ar: 'جيميناي', en: 'Gemini' }, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash' },
+  { id: 'gemini', name: { ar: 'جيميناي', en: 'Gemini' }, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
   { id: 'custom', name: { ar: 'مخصص', en: 'Custom' }, baseUrl: '', model: '' }
 ];
 
@@ -387,12 +387,38 @@ const Agents = {
     });
   },
 
+  /* v1.6.48: keys live in the OS keychain; the renderer only knows whether one is saved.
+     All model calls go through the main-process gateway (window.daaix.llmChat). */
+  providerReady(p) {
+    return !!(p && p.enabled !== false && p.baseUrl && (p.hasKey || p.apiKey));
+  },
+
+  readyProviders() {
+    const s = (typeof window !== 'undefined' && window.daaixSettings) || {};
+    return (s.providers || []).filter(p => this.providerReady(p));
+  },
+
   activeLlm() {
     const s = (typeof window !== 'undefined' && window.daaixSettings) || {};
     const provs = s.providers || [];
-    const act = provs.find(p => p.id === s.activeProvider && p.enabled !== false && p.apiKey && p.baseUrl);
-    if (act) return { baseUrl: act.baseUrl, apiKey: act.apiKey, model: act.model };
-    return s.llm || {};
+    const act = provs.find(p => p.id === s.activeProvider && this.providerReady(p));
+    if (act) return { providerId: act.id, baseUrl: act.baseUrl, model: act.model, ready: true };
+    const l = s.llm || {};
+    if (l.baseUrl && (l.hasKey || l.apiKey)) return { providerId: '__legacy', baseUrl: l.baseUrl, model: l.model, ready: true };
+    const any = this.readyProviders()[0];
+    if (any) return { providerId: any.id, baseUrl: any.baseUrl, model: any.model, ready: true };
+    return { ready: false };
+  },
+
+  async callLlm(req) {
+    if (!window.daaix || !window.daaix.llmChat) throw new Error('gateway');
+    const res = await window.daaix.llmChat(req);
+    if (!res || !res.ok) {
+      const err = new Error((res && res.error) || 'llm');
+      err.info = res;
+      throw err;
+    }
+    return res.text;
   },
 
   commands() { return AI_COMMANDS; },
@@ -600,6 +626,18 @@ const Agents = {
 
   renderCmdPopup(input, popup) {
     popup.innerHTML = '';
+    if (typeof Deliberation !== 'undefined') {
+      const d = document.createElement('button');
+      d.className = 'ctx-item';
+      d.innerHTML = `<span>\u2696 ${esc(Deliberation.t('cmd'))}</span>`;
+      d.onmousedown = (e) => {
+        e.preventDefault();
+        input.value = (I18n.lang === 'en' ? '/deliberate ' : '/\u0645\u062f\u0627\u0648\u0644\u0629 ');
+        popup.classList.add('hidden');
+        input.focus();
+      };
+      popup.appendChild(d);
+    }
     this.commands().forEach(c => {
       const label = c.prompt[I18n.lang] || c.prompt.ar;
       const b = document.createElement('button');
@@ -759,6 +797,41 @@ const Agents = {
     qEl.textContent = msg;
     log.appendChild(qEl);
 
+    /* v1.6.48: "/مداولة <issue>" — several agents discuss the issue from the knowledge bases */
+    if (typeof Deliberation !== 'undefined' && Deliberation.isCommand(msg)) {
+      let res = { markdown: '' };
+      try { res = await Deliberation.run(msg, log); } catch (e) { /* shown inside the transcript */ }
+      this.busy = false;
+      if (stopBtn) stopBtn.classList.add('hidden');
+      if (sendBtn) sendBtn.disabled = false;
+      const box = log.lastElementChild && log.lastElementChild.classList.contains('delib') ? log.lastElementChild : null;
+      if (box && res.markdown) {
+        const actions = document.createElement('div');
+        actions.className = 'answer-actions';
+        const saveBtn = document.createElement('button');
+        saveBtn.className = 'act-icon mono';
+        saveBtn.title = I18n.t('importToNotes');
+        saveBtn.textContent = '\u2935';
+        saveBtn.onclick = async () => {
+          await window.daaix.notesSave({ id: 'deliberation-' + Date.now(), markdown: res.markdown });
+          if (typeof Notes !== 'undefined') Notes.refresh();
+          App.toast(I18n.t('save') + ' \u2713');
+        };
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'act-icon mono';
+        copyBtn.title = I18n.t('copy');
+        copyBtn.textContent = '\u2750';
+        copyBtn.onclick = () => navigator.clipboard.writeText(res.markdown).then(() => App.toast(I18n.t('copied')));
+        actions.appendChild(saveBtn);
+        actions.appendChild(copyBtn);
+        box.appendChild(actions);
+      }
+      this.rememberSession(msg, res.markdown || '');
+      Usage.bump();
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
+
     const out = document.createElement('div');
     out.className = 'chat-a';
     out.innerHTML = `<div class="hint">${I18n.t('loading')}</div>`;
@@ -786,8 +859,8 @@ const Agents = {
     const auto = skill && skill.automation ? skill.automation + '\n\n' : '';
     const fullMsg = skill && skill.instructions ? auto + skill.instructions + '\n\n' + msg : (auto ? auto + msg : msg);
     let result;
-    if (llm.apiKey && llm.baseUrl) {
-      result = await this.llmRun(agent, { message: fullMsg }, fullMsg, kbRes, external);
+    if (llm.ready) {
+      result = await this.llmRun(agent, { message: fullMsg }, fullMsg, kbRes, external, llm);
     } else {
       result = this.extractiveRun(agent, { message: fullMsg }, kbRes, external);
     }
@@ -859,9 +932,9 @@ const Agents = {
     return { markdown: lines.join('\n'), citations: kbRes.citations, mode: 'extractive' };
   },
 
-  async llmRun(agent, inputs, brief, kbRes, external) {
+  async llmRun(agent, inputs, brief, kbRes, external, llmIn) {
     const lang = I18n.lang;
-    const llm = window.daaixSettings.llm;
+    const llm = llmIn || this.activeLlm();
 
     const context = kbRes.passages.map((p, i) =>
       `[${i + 1}] (${p.docId}${p.articleNum ? ' — ' + p.articleNum : ''}) ${p.docTitle}\n${p.text}`
@@ -882,23 +955,16 @@ const Agents = {
     const history = (this.sessions[this.current] || []).slice(-6);
 
     try {
-      const res = await fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + llm.apiKey },
-        body: JSON.stringify({
-          model: llm.model || 'gpt-4o-mini',
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: system },
-            ...history.map(m => ({ role: m.role === 'agent' ? 'assistant' : 'user', content: m.content })),
-            { role: 'user', content: `TASK:\n${brief}\n\nKNOWLEDGE BASE CONTEXT:\n${context}${extBlock}` }
-          ]
-        })
+      const answer = await this.callLlm({
+        providerId: llm.providerId,
+        model: llm.model,
+        temperature: 0.2,
+        system,
+        messages: [
+          ...history.map(m => ({ role: m.role === 'agent' ? 'assistant' : 'user', content: m.content })),
+          { role: 'user', content: `TASK:\n${brief}\n\nKNOWLEDGE BASE CONTEXT:\n${context}${extBlock}` }
+        ]
       });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      const answer = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-      if (!answer) throw new Error('empty');
       return { markdown: answer, citations: kbRes.citations, mode: 'llm' };
     } catch (e) {
       const fallback = this.extractiveRun(agent, inputs, kbRes, external);

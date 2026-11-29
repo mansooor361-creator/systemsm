@@ -26,6 +26,8 @@ process.on('unhandledRejection', (err) => {
 });
 
 const store = new Store();
+const LLM = require('./llm');
+const keyring = LLM.makeKeyring(store, safeStorage);
 let mainWindow = null;
 
 function createWindow() {
@@ -77,6 +79,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    try { LLM.migrateKeys(store, keyring); } catch { /* keychain unavailable: keys stay as before */ }
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -117,8 +120,26 @@ function scheduleUpdateCheck() {
 
 /* ------------------------------ IPC ------------------------------ */
 
-ipcMain.handle('settings:get', () => store.getAll());
-ipcMain.handle('settings:set', (_e, patch) => { store.setMany(patch || {}); return store.getAll(); });
+/* v1.6.48: the renderer never sees API keys or encrypted blobs (R3). */
+const SETTINGS_BLOCKED = new Set(['llmKeys', 'githubTokens']);
+ipcMain.handle('settings:get', () => LLM.publicSettings(store.getAll(), keyring));
+ipcMain.handle('settings:set', (_e, patch) => {
+  const clean = {};
+  Object.keys(patch && typeof patch === 'object' ? patch : {}).forEach(k => { if (!SETTINGS_BLOCKED.has(k)) clean[k] = patch[k]; });
+  store.setMany(LLM.absorbKeys(clean, keyring, store.getAll()));
+  return LLM.publicSettings(store.getAll(), keyring);
+});
+ipcMain.handle('llm:chat', (_e, req) => LLM.chat(store.getAll(), keyring, req && typeof req === 'object' ? req : {}, (url, opts) => require('electron').net.fetch(url, opts)));
+ipcMain.handle('llm:clearKey', (_e, providerId) => {
+  const id = String(providerId || '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return false;
+  keyring.set(id, '');
+  const all = store.getAll();
+  if (id === LLM.LEGACY_ID && all.llm) store.set('llm', Object.assign({}, all.llm, { apiKey: '', hasKey: false }));
+  else if (Array.isArray(all.providers)) store.set('providers', all.providers.map(p => p.id === id ? Object.assign({}, p, { apiKey: '', hasKey: false }) : p));
+  return true;
+});
+ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
 
 ipcMain.handle('fs:readLocalFile', async (_e, filterName, extensions) => {
   const win = BrowserWindow.getFocusedWindow() || mainWindow;

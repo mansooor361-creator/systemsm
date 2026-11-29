@@ -2075,6 +2075,61 @@ function bootDom() {
     assert(pkg.build.nsis.include === 'build/installer-include.nsh', 'nsis include configured in package.json');
   });
 
+  console.log('\n— v1.6.48: AI gateway + agent deliberation —');
+  test('v1.6.48: saved keys show as "saved", never as text, and the clear button calls the gateway', async () => {
+    let cleared = null;
+    stubBridge.llmClearKey = async (id) => { cleared = id; return true; };
+    App.settings.providers = [{ id: 'claude', name: { ar: 'كلاود', en: 'Claude' }, baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4', apiKey: '', hasKey: true, enabled: true }];
+    window.daaixSettings = App.settings;
+    App.renderProviderList();
+    const row = doc.querySelector('#providerList .provider-row');
+    assert(row.querySelector('[data-p=apiKey]').value === '', 'no key text in the page');
+    assert(row.querySelector('.key-clear'), 'clear button for a saved key');
+    assert(row.querySelector('[data-p=model]').value === 'claude-sonnet-5-5', 'retired model name moved to the current one');
+    row.querySelector('.key-clear').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert(cleared === 'claude', 'gateway asked to remove the key');
+    assert(doc.querySelectorAll('#delibSettings .delib-row').length === 4, 'four deliberation members in the AI settings');
+  });
+  test('v1.6.48: /مداولة in the document chat runs rounds on several providers and ends with a grounded opinion', async () => {
+    const calls = [];
+    stubBridge.llmChat = async (req) => {
+      calls.push(req.providerId);
+      const u = req.messages[0].content;
+      if (u.includes('اكتب الرأي النهائي')) return { ok: true, text: '## الرأي الراجح\nتصحيح الصفة [1] وإحالة خاطئة [99].' };
+      if (u.includes('أطّر المسألة')) return { ok: true, text: 'المسائل: 1. الصفة.\nبحث: ' + firstWord };
+      return { ok: true, text: 'موقف مسنود [1].\n\nسؤال إلى المقرّر: ما الوقائع؟' };
+    };
+    const d0 = KB.index[0].doc;
+    const firstWord = (d0.title.ar || d0.title.en).split(/\s+/).filter(w => w.length > 2)[0];
+    App.settings.providers = ['claude', 'gemini', 'deepseek'].map(id => ({ id, name: { ar: id, en: id }, baseUrl: 'https://x/' + id, model: 'm', apiKey: '', hasKey: true, enabled: true }));
+    App.settings.activeProvider = 'claude';
+    App.settings.deliberation = { rounds: 1 };
+    window.daaixSettings = App.settings;
+    App.openDocument(d0.id);
+    await new Promise(r => setTimeout(r, 50));
+    const input = doc.getElementById('docChatInput');
+    input.value = '/مداولة ' + (d0.title.ar || d0.title.en);
+    await App.sendDocChat();
+    const log = doc.getElementById('docChatLog');
+    assert(log.querySelector('.delib'), 'deliberation transcript rendered');
+    assert(log.querySelectorAll('.delib-turn').length === 5, 'framing + 3 members + final opinion');
+    assert(log.querySelector('.delib-final'), 'final opinion block');
+    assert(calls.includes('gemini') && calls.includes('deepseek') && calls.includes('claude'), 'members used their own providers');
+    assert(/إحالة غير موجودة/.test(log.querySelector('.delib-final').textContent), 'citation to a missing passage is flagged');
+    assert(log.querySelector('.delib-sources'), 'retrieved passages listed');
+  });
+  test('v1.6.48: without any saved key the deliberation explains what to set up', async () => {
+    App.settings.providers = [];
+    App.settings.llm = {};
+    window.daaixSettings = App.settings;
+    const log = doc.getElementById('docChatLog');
+    log.innerHTML = '';
+    doc.getElementById('docChatInput').value = '/مداولة أي مسألة';
+    await App.sendDocChat();
+    assert(/مزوّد/.test(log.textContent), 'set-up hint shown');
+  });
+
   await runAll();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

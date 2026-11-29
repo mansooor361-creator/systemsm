@@ -24,6 +24,7 @@ jobs:
         run: |
           node tests/run.js
           node tests/localkb.js
+          node tests/llm.js
 
       - name: Build Windows installer
         run: npx electron-builder --win --publish never

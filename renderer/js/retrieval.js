@@ -176,9 +176,8 @@ const Retrieval = {
   },
 
   async llmAnswer(query, opts = {}) {
-    const settings = window.daaixSettings || {};
-    const llm = settings.llm || {};
-    if (!llm.apiKey || !llm.baseUrl) return null;
+    const llm = (typeof Agents !== 'undefined' && Agents.activeLlm) ? Agents.activeLlm() : { ready: false };
+    if (!llm.ready) return null;
 
     const passages = this.retrieve(query, { ...opts, topK: 10 });
     if (!passages.length) {
@@ -202,22 +201,13 @@ const Retrieval = {
     ].join('\n');
 
     try {
-      const res = await fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + llm.apiKey },
-        body: JSON.stringify({
-          model: llm.model || 'gpt-4o-mini',
-          temperature: 0,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: `CONTEXT:\n${context}\n\nQUESTION: ${query}` }
-          ]
-        })
+      const answer = await Agents.callLlm({
+        providerId: llm.providerId,
+        model: llm.model,
+        temperature: 0,
+        system,
+        messages: [{ role: 'user', content: `CONTEXT:\n${context}\n\nQUESTION: ${query}` }]
       });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      const answer = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-      if (!answer) throw new Error('empty response');
       return { mode: 'llm', answer, citations: passages.map(p => ({ docId: p.docId, docTitle: p.docTitle, articleNum: p.articleNum })), passages };
     } catch (e) {
       const fallback = this.extractiveAnswer(query, opts);

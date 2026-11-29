@@ -732,8 +732,8 @@ const Tools = {
       const out = box.querySelector('#ocrOut');
       const file = await window.daaix.pickFile(I18n.t('ocrPick'), ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'pdf']);
       if (!file) return;
-      const llm = (window.daaixSettings || {}).llm || {};
-      if (!llm.baseUrl || !/^(https?:)?\/\//.test(llm.baseUrl)) {
+      const llm = Agents.activeLlm();
+      if (!llm.ready) {
         status.textContent = I18n.t('ocrNeedLlm');
         return;
       }
@@ -741,7 +741,6 @@ const Tools = {
       const isPdf = /\.pdf$/i.test(file.name);
       const ext = (file.name.split('.').pop() || 'png').toLowerCase();
       const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif' }[ext] || (isPdf ? 'application/pdf' : 'image/png');
-      const dataUrl = `data:${mime};base64,${file.data}`;
       const model = (ocrSk && ocrSk.model) || (window.daaixSettings || {}).ocrModel || llm.model || 'gpt-4o-mini';
       const lang = I18n.lang;
       const prompt = [
@@ -757,28 +756,16 @@ const Tools = {
         '5) If part of the image is unreadable, write [unreadable] in its place.',
         lang === 'ar' ? 'أخرج النص بنفس لغته الأصلية مع الإخراج بصيغة Markdown.' : 'Output the text in its original language.'
       ].join('\n');
-      const sendVision = (url) => fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (llm.apiKey || '') },
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          messages: [{ role: 'user', content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url } }
-          ]}]
-        })
-      }).then(async (res) => {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        const textOut = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-        if (!textOut) throw new Error('empty');
-        return textOut;
+      /* v1.6.48: through the main-process gateway — the key never reaches this page */
+      const sendVision = () => Agents.callLlm({
+        providerId: llm.providerId, model, temperature: 0, maxTokens: 8000,
+        messages: [{ role: 'user', content: prompt }],
+        images: [{ mime, data: file.data }]
       });
 
       let text = null;
       try {
-        text = await sendVision(dataUrl);
+        text = await sendVision();
       } catch (visionErr) {
         if (isPdf) {
           /* scanned-PDF fallback: embedded text layer via the converter engine */
