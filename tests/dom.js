@@ -2404,6 +2404,7 @@ function bootDom() {
   console.log('\n— v1.6.56: search ranking and Enter-only results —');
   test('v1.6.56: typing on the results page does not re-run the search; Enter does', () => {
     const input = doc.getElementById('globalSearch');
+    App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
     input.value = 'نظام العمل';
     App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: input.value.trim() });
     const box = doc.getElementById('searchResults');
