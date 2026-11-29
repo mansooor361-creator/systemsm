@@ -2118,10 +2118,15 @@ function bootDom() {
   });
   test('v1.6.51: switching to English re-renders the settings lists and dates use AH', async () => {
     await App.setLang('en');
-    const ocr = doc.getElementById('setPaneAi').textContent;
+    let ocr, ahOk, copies;
+    try {
+      ocr = doc.getElementById('setPaneAi').textContent;
+      ahOk = App.fmtDate('1426/08/02هـ') === '1426/08/02 AH';
+      copies = doc.querySelectorAll('#ocrSettingsSec').length;
+    } finally { await App.setLang('ar'); }
+    assert(copies === 1, 'one OCR section after re-rendering');
     assert(!/المستشار القانوني العام/.test(ocr), 'agent names in the AI settings switch to English');
-    assert(App.fmtDate('1426/08/02هـ') === '1426/08/02 AH', 'Hijri suffix in English');
-    await App.setLang('ar');
+    assert(ahOk, 'Hijri suffix in English');
     assert(App.fmtDate('1426/08/02هـ') === '1426/08/02هـ', 'unchanged in Arabic');
   });
 

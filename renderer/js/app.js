@@ -1817,8 +1817,11 @@ const App = {
     });
 
     /* v1.6.31: OCR engine lives with the agents — settings here, not inside the tool body */
+    const oldOcr = document.getElementById('ocrSettingsSec');
+    if (oldOcr) oldOcr.remove(); /* v1.6.51: re-rendering (e.g. a language switch) replaces it instead of adding a copy */
     const ocrSec = document.createElement('div');
     ocrSec.className = 'cmd-item';
+    ocrSec.id = 'ocrSettingsSec';
     const curOcrId = this.settings.ocrAgentId || '';
     const ocrAgentOpts = Agents.list().map(a => `<option value="agent:${esc(a.id)}"${curOcrId === ('agent:' + a.id) ? ' selected' : ''}>${esc(a.icon + ' ' + ((I18n.lang === 'ar') ? a.label.ar : a.label.en))}</option>`).join('');
     const ocrSkillOpts = Agents.allSkills().filter(sk => sk.model).map(sk => `<option value="sk:${esc(sk.id)}"${curOcrId === ('sk:' + sk.id) ? ' selected' : ''}>\u2728 ${esc(sk.name)} \u2014 ${esc(sk.model)}</option>`).join('');
