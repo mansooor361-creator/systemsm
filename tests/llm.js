@@ -158,6 +158,29 @@ function fakeFetch(reply, status = 200) {
     assert(T.hash('أ') !== T.hash('ب') && T.hash('نص') === T.hash('نص'));
   });
 
+  console.log('\n\u2014 v1.6.54 embeddings + data collections \u2014');
+  await test('embed: OpenAI-compatible /embeddings with the keychain key; Anthropic refused', async () => {
+    const kr = { get: (id) => id === 'gem' ? 'k-gem' : 'k-cl' };
+    const all = { providers: [{ id: 'gem', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' }, { id: 'claude', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet' }] };
+    let seen = null;
+    const fetchImpl = async (url, opts) => { seen = { url, opts }; return { ok: true, json: async () => ({ data: [{ index: 1, embedding: [0, 1] }, { index: 0, embedding: [1, 0] }] }) }; };
+    const r = await LLM.embed(all, kr, { providerId: 'gem', model: 'gemini-embedding-001', input: ['a', 'b'] }, fetchImpl);
+    assert(r.ok && r.vectors[0][0] === 1 && r.vectors[1][1] === 1, 'ordered by index');
+    assert(seen.url.endsWith('/openai/embeddings') && seen.opts.headers.Authorization === 'Bearer k-gem', 'url + key');
+    const c = await LLM.embed(all, kr, { providerId: 'claude', model: 'x', input: ['a'] }, fetchImpl);
+    assert(!c.ok && c.error === 'unsupported', 'anthropic has no embeddings');
+  });
+  await test('collections: whitelisted names only, atomic write, read back', async () => {
+    const { makeCollections } = require('../main/collections');
+    const os = require('os'), fsx = require('fs'), px = require('path');
+    const dir = fsx.mkdtempSync(px.join(os.tmpdir(), 'daaix-coll-'));
+    const c = makeCollections(dir, fsx);
+    assert(c.write('records', { items: [{ id: 1 }] }) === true, 'write ok');
+    assert(c.read('records').items[0].id === 1, 'read back');
+    assert(c.write('../evil', { a: 1 }) === false && c.read('settings') === null, 'names whitelisted');
+    assert(!fsx.existsSync(px.join(dir, 'records.json.tmp')), 'tmp renamed');
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

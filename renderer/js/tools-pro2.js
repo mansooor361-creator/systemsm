@@ -435,7 +435,7 @@ Object.assign(ProRender, {
         try {
           const md = await Pro.ai(Pro.L('أنت مستشار استثمار أجنبي.', 'You are a foreign-investment adviser.') + ' ' + Pro.groundedRules(),
             Pro.L(`النشاط: ${act}\nجنسية المستثمر: ${box.querySelector('#meNat').value || '—'}\n\nالمقاطع:\n${Pro.passageBlock(ps)}\n\nاكتب جدول مقارنة بين الدول: التسجيل/الترخيص | الملكية | الجهة | ملاحظات، ثم توصية مختصرة. اكتب «لا يوجد نص» حيث لا يوجد.`,
-              `Activity: ${act}\nInvestor nationality: ${box.querySelector('#meNat').value || '—'}\n\nPassages:\n${Pro.passageBlock(ps)}\n\nWrite a comparison table by country: registration/licensing | ownership | authority | notes, then a short recommendation. Write "no text" where there is none.`), 3000);
+              `Activity: ${act}\nInvestor nationality: ${box.querySelector('#meNat').value || '—'}\n\nPassages:\n${Pro.passageBlock(ps)}\n\nWrite a comparison table by country: registration/licensing | ownership | authority | notes, then a short recommendation. Write "no text" where there is none.`), 3000, ps);
           slot.innerHTML = ''; slot.appendChild(renderMarkdown(md));
         } catch (e) { slot.innerHTML = `<span class="pro-warn">${esc(Pro.L('تعذّر التحليل', 'Analysis failed'))}</span>`; }
       };
@@ -486,7 +486,7 @@ Object.assign(ProRender, {
           try {
             const md = await Pro.ai(Pro.L('أنت خبير في الاتفاقيات الدولية.', 'You are an international agreements expert.') + ' ' + Pro.groundedRules(),
               Pro.L(`نص الاتفاقية:\n${Translator.sourceMarkdown(doc).slice(0, 24000)}\n\nلخّص: النطاق والأطراف · المعاملة الوطنية والدولة الأولى بالرعاية · المعاملة العادلة والمنصفة · نزع الملكية والتعويض · تحويل الأموال · تسوية النزاعات (بين المستثمر والدولة) · المدة والإنهاء. اذكر رقم المادة لكل بند، واكتب «لا يوجد» حيث لا يوجد.`,
-                `Agreement text:\n${Translator.sourceMarkdown(doc).slice(0, 24000)}\n\nSummarise: scope and parties · national and MFN treatment · fair and equitable treatment · expropriation and compensation · transfers · investor-state dispute settlement · duration and termination. Give the article for each item and write "none" where absent.`), 3000);
+                `Agreement text:\n${Translator.sourceMarkdown(doc).slice(0, 24000)}\n\nSummarise: scope and parties · national and MFN treatment · fair and equitable treatment · expropriation and compensation · transfers · investor-state dispute settlement · duration and termination. Give the article for each item and write "none" where absent.`), 3000, [{ docId: doc.id, docTitle: Pro.docTitle(doc), articleNum: '' }]);
             slot.innerHTML = ''; slot.appendChild(renderMarkdown(md));
           } catch (e) { slot.innerHTML = `<span class="pro-warn">${esc(Pro.L('تعذّر التحليل', 'Analysis failed'))}</span>`; }
         };

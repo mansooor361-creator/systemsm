@@ -528,6 +528,12 @@ const Agents = {
       this.context = [];
       this.render();
     };
+    /* v1.6.54: records of studies and projects */
+    const bRec = el('button', 'ai-newchat ai-records-btn', `<span class="mono">\u2630</span> ${esc(I18n.t('aiRecords'))}`);
+    bRec.id = 'btnAiRecords';
+    bRec.title = I18n.t('setDescRecords');
+    bRec.onclick = () => { if (typeof App !== 'undefined' && App.openSettingsPane) App.openSettingsPane('records'); };
+    top.appendChild(bRec);
     top.appendChild(bNewChat);
     ws.appendChild(top);
 
@@ -817,7 +823,7 @@ const Agents = {
       log.appendChild(qEl);
       const aEl = document.createElement('div');
       aEl.className = 'chat-a';
-      this.appendAnswer(aEl, entry.md, entry.sources || []);
+      this.appendAnswer(aEl, entry.md, entry.sources || [], entry.citations || null);
       log.appendChild(aEl);
     });
     log.scrollTop = log.scrollHeight;
@@ -828,16 +834,13 @@ const Agents = {
     const srcDefs = [];
     md = md.replace(/^[ \t]*\[\^(\d+)\]:[ \t]*(.+)$/gm, (m, n, t) => { srcDefs[parseInt(n, 10) - 1] = t.trim(); return ''; });
     md = md.replace(/\[\^(\d+)\]/g, '[$1]');
-    md = md.replace(/\n{3,}/g, '\n\n').replace(/^[ \t]*#{0,4}[ \t]*Sources[ \t]*$/gim, '').trim();
-    const unique = [...new Set((sources || []).concat(srcDefs.filter(Boolean)))];
-    if (unique.length) {
-      const src = document.createElement('div');
-      src.className = 'chat-sources';
-      src.innerHTML = `<span class="src-label">${esc(I18n.t('sourcesBased'))}</span>` +
-        unique.map(t => `<span class="src-title">${esc(t)}</span>`).join('');
-      out.appendChild(src);
-    }
-    out.appendChild(renderMarkdown(md));
+    /* v1.6.54: organised body + verified sources appended at the END of the answer */
+    const cites = (citations && citations.length) ? citations.map((c, i) => (c && !c.docTitle && srcDefs[i]) ? Object.assign({}, c, { docTitle: srcDefs[i] }) : c)
+      : (sources || []).concat(srcDefs.filter(Boolean)).filter(Boolean).map(t => ({ docTitle: t, docId: (typeof App !== 'undefined' && App.findDocByTitle && (App.findDocByTitle(t) || {}).id) || '' }));
+    const fin = (typeof AIQ !== 'undefined') ? AIQ.finalize(md, cites) : { body: md, list: { items: [] }, md };
+    out.appendChild(renderMarkdown(fin.body));
+    if (typeof AIQ !== 'undefined' && fin.list.items.length) out.appendChild(AIQ.renderSources(fin.list));
+    out._finalMd = fin.md;
     this.wireCites(out, citations);
     const memBtn = document.createElement('button');
     memBtn.className = 'ghost-btn mem-save-btn';
@@ -929,7 +932,10 @@ const Agents = {
     if (skill) this.current = skill.agent;
 
     const scopeIds = this.contextScopeIds();
-    const kbRes = Retrieval.extractiveAnswer(msg, { scopeDocIds: scopeIds, topK: 10 });
+    /* v1.6.54: glossary expansion + optional vector index from the training centre */
+    const kbRes = (typeof Training !== 'undefined')
+      ? await Training.retrieve(msg, { scopeDocIds: scopeIds, topK: 10 })
+      : Retrieval.extractiveAnswer(msg, { scopeDocIds: scopeIds, topK: 10 });
 
     let external = [];
     const connectors = ((window.daaixSettings || {}).connectors || []).filter(c => c.enabled !== false && c.url);
@@ -958,13 +964,16 @@ const Agents = {
     this.rememberSession(msg, result.markdown);
     const sources = [...new Set((kbRes.citations || []).map(c => c.docTitle))];
     this.logs[this.current] = this.logs[this.current] || [];
-    this.logs[this.current].push({ q: msg, md: result.markdown, sources });
+    this.logs[this.current].push({ q: msg, md: result.markdown, sources, citations: result.citations || [] });
     this.sessions[this.current] = this.sessions[this.current] || [];
     this.sessions[this.current].push({ role: 'user', content: msg });
     this.sessions[this.current].push({ role: 'agent', content: result.markdown });
 
     out.innerHTML = '';
     this.appendAnswer(out, result.markdown, sources, result.citations);
+    const finalMd = out._finalMd || result.markdown;
+    if (typeof Records !== 'undefined') Records.add({ kind: skill ? 'skill' : 'answer', title: msg, question: msg, markdown: finalMd, agent: this.current, skill: skill ? skill.id : '', provider: llm.ready ? llm.providerId : 'extractive', model: llm.ready ? llm.model : '', sources: (result.citations || []).map(c => ({ docId: c.docId, docTitle: c.docTitle, articleNum: c.articleNum || '' })) });
+    if (typeof Training !== 'undefined') Training.attachFeedback(out, { question: msg, answer: finalMd, agent: this.current, skill: skill ? skill.id : '', citations: result.citations || [] });
     const actions = document.createElement('div');
     actions.className = 'answer-actions';
     const saveBtn = document.createElement('button');
@@ -972,7 +981,7 @@ const Agents = {
     saveBtn.title = I18n.t('importToNotes');
     saveBtn.textContent = '\u2935';
     saveBtn.onclick = async () => {
-      await window.daaix.notesSave({ id: 'agent-' + this.current + '-' + Date.now(), markdown: result.markdown });
+      await window.daaix.notesSave({ id: 'agent-' + this.current + '-' + Date.now(), markdown: finalMd });
       Notes.refresh();
       App.toast(I18n.t('save') + ' ✓');
     };
@@ -980,7 +989,7 @@ const Agents = {
     copyBtn.className = 'act-icon mono';
     copyBtn.title = I18n.t('copy');
     copyBtn.textContent = '\u2750';
-    copyBtn.onclick = () => navigator.clipboard.writeText(result.markdown).then(() => App.toast(I18n.t('copied')));
+    copyBtn.onclick = () => navigator.clipboard.writeText(finalMd).then(() => App.toast(I18n.t('copied')));
     actions.appendChild(saveBtn);
     actions.appendChild(copyBtn);
     out.appendChild(actions);
@@ -1033,7 +1042,9 @@ const Agents = {
       this.systemInstructions(),
       lang === 'ar' ? 'أنت وكيل ذكاء اصطناعي قانوني في منصة DaAIx.' : 'You are a legal AI agent in the DaAIx platform.',
       lang === 'ar' ? `مهمتك: ${agent.desc.ar}` : `Your task: ${agent.desc.en}`,
-      'STRICT RULES: Use ONLY the provided knowledge-base passages and external sources. Never invent laws, articles, numbers or dates. Cite passages inline with [n]. When the user asks about a specific text or searches for it, quote the matching passage VERBATIM from the context. Answer concisely and directly — no rigid section templates. If the context does not contain the answer, reply exactly with the refusal sentence you are given below.',
+      'STRICT RULES: Use ONLY the provided knowledge-base passages and external sources. Never invent laws, articles, numbers or dates. Cite passages inline with [n]. When the user asks about a specific text or searches for it, quote the matching passage VERBATIM from the context. If the context does not contain the answer, reply exactly with the refusal sentence you are given below.',
+      (typeof AIQ !== 'undefined' ? AIQ.standard(lang) : ''),
+      (typeof Training !== 'undefined' ? Training.promptAddon(agent.id, brief, lang) : ''),
       lang === 'ar' ? 'أجب بالعربية الفصحى بصيغة Markdown.' : 'Answer in English in Markdown.',
       `REFUSAL SENTENCE: ${I18n.t('chatNoAnswer')}`
     ].join('\n');

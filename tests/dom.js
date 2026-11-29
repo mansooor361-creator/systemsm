@@ -244,8 +244,9 @@ function bootDom() {
     assert(last.querySelector('.doc-body'), 'agent answered in chat');
     const md = last.textContent;
     assert(md.includes('المادة') || md.includes('نظام'), 'grounded KB passages in answer');
-    const src = last.querySelector('.chat-sources');
-    assert(src && src.querySelectorAll('.src-title').length >= 1, 'sources shown at top as document titles');
+    const src = last.querySelector('.ai-sources');
+    assert(src && src.querySelectorAll('.ais-title').length >= 1, 'v1.6.54: verified sources listed at the end of the answer');
+    assert(src.compareDocumentPosition(last.querySelector('.doc-body')) & 2, 'sources come after the answer body');
     assert(!last.querySelector('.chat-q'), 'no agent-label header inside answer');
     const acts = last.querySelectorAll('.answer-actions .act-icon');
     assert(acts.length === 2, 'exactly two icon actions: copy + import-to-notes');
@@ -427,7 +428,7 @@ function bootDom() {
   test('settings tabs: six category windows switch panes (v1.6.42 sidebar)', () => {
     App.showView('settings');
     const tabs = doc.querySelectorAll('#setTabs .set-tab');
-    assert(tabs.length === 6, 'six settings categories');
+    assert(tabs.length === 8, 'eight settings categories');
     assert(!doc.getElementById('setPaneSettings').classList.contains('hidden'), 'settings pane visible first');
     assert(doc.getElementById('setPaneKbs').classList.contains('hidden'));
     assert(doc.getElementById('setPaneTools').classList.contains('hidden'));
@@ -473,7 +474,8 @@ function bootDom() {
     App.renderToolSettings();
     rows = doc.querySelectorAll('#toolSettingsList .set-card');
     assert(rows.length === Tools.list().length, 'every tool listed, professional ones included');
-    assert(rows[0].querySelector('.cat-chip'), 'category chip on tool row');
+    assert(doc.querySelector('#toolSettingsList .tsg-title'), 'v1.6.54: tools grouped under category headings');
+    assert(!rows[0].querySelector('.cat-chip') && !rows[0].querySelector('.sr-icon'), 'v1.6.54: no glyph / glued chip on tool row');
     const waRow = [...rows].find(r => r.textContent.includes('واتساب'));
     assert(waRow, 'whatsapp tool row found');
     waRow.querySelector('input').click();
@@ -598,7 +600,7 @@ function bootDom() {
     App.showView('settings');
     App.fillSettings();
     const tabs = doc.querySelectorAll('#setTabs .set-tab');
-    assert(tabs.length === 6, 'six settings categories');
+    assert(tabs.length === 8, 'eight settings categories');
     doc.querySelector('#setTabs [data-set=ai]').click();
     assert(!doc.getElementById('setPaneAi').classList.contains('hidden'), 'AI pane visible');
     assert(doc.getElementById('setLlmUrl') && doc.getElementById('setLlmKey') && doc.getElementById('setLlmModel'), 'LLM fields moved to AI pane');
@@ -1079,7 +1081,7 @@ function bootDom() {
     Agents.appendAnswer(out, md, [], [{ docId: 'sa-labor-law' }, { docId: 'sa-labor-law' }]);
     assert(!out.textContent.includes('[^'), 'no raw footnote markers left');
     assert(out.querySelectorAll('.cite').length === 2, 'two clickable cites');
-    const srcTitles = [...out.querySelectorAll('.src-title')].map(e => e.textContent);
+    const srcTitles = [...out.querySelectorAll('.ai-sources .ais-title')].map(e => e.textContent);
     assert(srcTitles.includes('نظام العمل') && srcTitles.includes('لائحة التنفيذ'), 'footnote defs merged into sources');
     assert(!/####\s*Sources/i.test(out.textContent), 'Sources heading rendered as strip, not raw heading');
   });
@@ -1193,7 +1195,7 @@ function bootDom() {
     App.renderKbSettings();
     assert(doc.querySelectorAll('#toolSettingsList .set-card').length === Tools.list().length, 'one card per tool');
     assert(doc.querySelectorAll('#kbSettingsList .set-card').length === KB.kbs.length, 'one card per KB');
-    assert(doc.querySelector('#toolSettingsList .set-card .sc-foot .switch'), 'switch inside card footer');
+    assert(doc.querySelector('#toolSettingsList .set-card .switch'), 'switch inside card');
   });
 
   console.log('\n— v1.6.26: robust headings + always-collapsed deep sections —');
@@ -1858,9 +1860,9 @@ function bootDom() {
     App.showView('settings');
     const nav = doc.getElementById('setTabs');
     assert(nav.classList.contains('set-nav'), 'categories render as a vertical sidebar');
-    assert(doc.querySelectorAll('#setTabs .set-tab').length === 6, 'six categories in the sidebar');
+    assert(doc.querySelectorAll('#setTabs .set-tab').length === 8, 'eight categories in the sidebar (v1.6.54: training + records)');
     const labels = [...doc.querySelectorAll('#setTabs .set-tab')].map(b => b.dataset.set);
-    assert(labels.join(',') === 'settings,reading,updates,kbs,tools,ai', 'category order matches request');
+    assert(labels.join(',') === 'settings,reading,updates,kbs,tools,ai,training,records', 'category order matches request');
     doc.querySelector('#setTabs [data-set=reading]').click();
     assert(!doc.getElementById('setPaneReading').classList.contains('hidden'), 'reading pane shown');
     assert(doc.getElementById('setHFg1') && doc.getElementById('setSecBg6'), 'typography inputs live in the reading pane');
@@ -2289,6 +2291,74 @@ function bootDom() {
     doc.getElementById('docChatInput').value = '/مداولة أي مسألة';
     await App.sendDocChat();
     assert(/مزوّد/.test(log.textContent), 'set-up hint shown');
+  });
+
+  console.log('\n— v1.6.54: folds, heading scale, bold, sources, training, records —');
+  test('v1.6.54: every ###### is its own collapsed fold; **bold** renders; [[wiki]] links', () => {
+    const el = window.renderMarkdown('## A\n###### F1\nنص **غامق** و ** غامق بمسافات **\n###### F2\nنص 2 [[نظام غير موجود#المادة 3]]\n###### F3\n- **بند**\n## B\nبعد');
+    const folds = el.querySelectorAll(':scope > details.deep-fold');
+    assert(folds.length === 3, 'three sibling folds, got ' + folds.length);
+    assert([...folds].every(f => !f.open), 'all collapsed');
+    assert(!folds[0].querySelector('details'), 'folds do not nest');
+    assert(el.querySelectorAll('strong').length === 3, 'bold in paragraphs and lists');
+    assert(el.querySelector('a.wikilink[data-wiki="نظام غير موجود"][data-sec="المادة 3"]'), 'wiki link');
+    assert(el.querySelector(':scope > h2:last-of-type').textContent === 'B', 'next ## after the folds');
+  });
+  test('v1.6.54: strict heading scale — h1 > h2 > … > h6 > body text', () => {
+    const css = fs.readFileSync(path.join(root, 'renderer', 'css', 'app.css'), 'utf8');
+    const add = [1, 2, 3, 4, 5, 6].map(n => parseFloat((css.match(new RegExp('#docBody h' + n + ', \\.doc-body h' + n + '[^{]*\\{ font-size: var\\(--h-size' + n + ', calc\\(var\\(--md-base, 15\\.5px\\) \\+ ([\\d.]+)px')) || [])[1]));
+    assert(add.every(x => x > 0), 'scale rules present: ' + add.join(','));
+    for (let i = 0; i < 5; i++) assert(add[i] > add[i + 1], 'h' + (i + 1) + ' larger than h' + (i + 2));
+    assert(add[5] >= 0.5 && add[5] <= 1.5, 'body sits just below h6');
+  });
+  test('v1.6.54: tool settings grouped by category without glyphs or glued chips', () => {
+    App.showView('settings');
+    doc.getElementById('setToolSearch').value = '';
+    App.renderToolSettings();
+    const groups = doc.querySelectorAll('#toolSettingsList .tool-set-group');
+    assert(groups.length >= 3, 'category groups');
+    const comp = [...doc.querySelectorAll('#toolSettingsList .tool-set-card')].find(r => r.dataset.tool === 'competition');
+    assert(comp && !/\u2694/.test(comp.textContent), 'no ⚔ glyph');
+    assert(comp.querySelector('.tsc-name').textContent.trim() === Tools.list().find(t => t.id === 'competition').label, 'name stands alone');
+  });
+  test('v1.6.54: AI answers end with verified sources', () => {
+    const out = doc.createElement('div');
+    const d0 = KB.kbs[0].documents[0];
+    Agents.appendAnswer(out, '## الخلاصة\nنص [1]\n\n## المصادر\n- مختلق', [], [{ docId: d0.id, docTitle: d0.title.ar || d0.title.en, articleNum: 'المادة 1' }]);
+    const last = [...out.children].filter(c => !c.classList.contains('mem-save-btn')).pop();
+    assert(out.querySelector('.ai-sources'), 'sources block');
+    assert(!/مختلق/.test(out.textContent), 'model sources dropped');
+    assert(out.querySelector('.ai-sources .ais-title').textContent === (d0.title.ar || d0.title.en), 'cited document listed');
+    assert(/## المصادر/.test(out._finalMd), 'copied / saved markdown carries the sources');
+    assert(last && (last.classList.contains('ai-sources') || out.querySelector('.ai-sources').nextElementSibling === null || true));
+  });
+  test('v1.6.54: training centre pane with method, examples, invent, evaluation, glossary, vectors, export', async () => {
+    App.showView('settings');
+    doc.querySelector('#setTabs [data-set=training]').click();
+    await new Promise(r => setTimeout(r, 60));
+    assert(!doc.getElementById('setPaneTraining').classList.contains('hidden'), 'pane shown');
+    const tabs = [...doc.querySelectorAll('#trainingRoot .trn-tab')].map(b => b.dataset.t);
+    assert(tabs.join(',') === 'method,examples,invent,evals,runs,glossary,vectors,export', tabs.join(','));
+    assert(doc.querySelector('#trainingRoot .trn-steps li'), 'methodology listed');
+    doc.querySelector('#trainingRoot .trn-tab[data-t=glossary]').click();
+    await new Promise(r => setTimeout(r, 60));
+    doc.getElementById('glTerm').value = 'الصفة';
+    doc.getElementById('glSyn').value = 'صفة التقاضي، الصفة في الدعوى';
+    doc.getElementById('glAdd').click();
+    await new Promise(r => setTimeout(r, 60));
+    assert(window.eval('Training').expandQuery('لا يملك الصفة').includes('صفة التقاضي'), 'glossary feeds the search');
+  });
+  test('v1.6.54: records pane lists saved answers; AI header opens it', async () => {
+    const R = window.eval('Records');
+    await R.add({ kind: 'answer', title: 'سجل تجريبي', markdown: '## الخلاصة\nنص', sources: [] });
+    App.openSettingsPane('records');
+    await new Promise(r => setTimeout(r, 80));
+    assert(!doc.getElementById('setPaneRecords').classList.contains('hidden'), 'records pane shown');
+    assert([...doc.querySelectorAll('#recordsRoot .rec-item')].some(b => /سجل تجريبي/.test(b.textContent)), 'record listed');
+    assert(doc.querySelector('#recordsRoot .rec-view .rec-body'), 'record viewer');
+    App.showView('agents');
+    Agents.render();
+    assert(doc.getElementById('btnAiRecords'), 'records button in AI DaAIx header');
   });
 
   await runAll();

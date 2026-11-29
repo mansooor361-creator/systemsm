@@ -197,8 +197,9 @@ const Retrieval = {
       'STRICT RULES: Use ONLY the passages provided in the context. Never add outside knowledge, never infer, never guess.',
       'Cite passages inline using their [n] numbers. If the context does not contain the answer, reply exactly with the refusal sentence you are given below.',
       langRule,
+      (typeof AIQ !== 'undefined' ? AIQ.standard(I18n.lang) : ''),
       `REFUSAL SENTENCE: ${I18n.t('chatNoAnswer')}`
-    ].join('\n');
+    ].filter(Boolean).join('\n');
 
     try {
       const answer = await Agents.callLlm({

@@ -161,4 +161,36 @@ async function chat(all, keyring, req, fetchImpl) {
   }
 }
 
-module.exports = { LEGACY_ID, isAnthropic, makeKeyring, absorbKeys, migrateKeys, publicSettings, resolveProvider, buildRequest, readText, chat };
+/* v1.6.54: embeddings for the optional vector index (OpenAI-compatible /embeddings —
+   OpenAI, Gemini's OpenAI endpoint, Mistral, Qwen, local servers). Anthropic has none. */
+async function embed(all, keyring, req, fetchImpl) {
+  const p = resolveProvider(all, keyring, req && req.providerId);
+  if (!p) return { ok: false, error: 'provider' };
+  if (isAnthropic(p)) return { ok: false, error: 'unsupported' };
+  if (!/^https:\/\//i.test(p.baseUrl)) return { ok: false, error: 'baseUrl' };
+  if (!p.apiKey) return { ok: false, error: 'key' };
+  const model = String(req.model || '').trim();
+  if (!model) return { ok: false, error: 'model' };
+  const input = (Array.isArray(req.input) ? req.input : []).map(t => String(t || '').slice(0, 8000)).filter(Boolean).slice(0, 96);
+  if (!input.length) return { ok: false, error: 'input' };
+  try {
+    const res = await fetchImpl(String(p.baseUrl).replace(/\/+$/, '') + '/embeddings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + p.apiKey },
+      body: JSON.stringify({ model, input }),
+      signal: AbortSignal.timeout(req.timeoutMs || 120000)
+    });
+    if (!res.ok) {
+      let detail = '';
+      try { detail = String((await res.text()) || '').slice(0, 300); } catch { /* ignore */ }
+      return { ok: false, error: 'http', status: res.status, detail };
+    }
+    const data = await res.json();
+    const vectors = ((data && data.data) || []).sort((a, b) => (a.index || 0) - (b.index || 0)).map(d => d.embedding).filter(v => Array.isArray(v));
+    return vectors.length === input.length ? { ok: true, vectors, model } : { ok: false, error: 'empty' };
+  } catch (e) {
+    return { ok: false, error: e && e.name === 'TimeoutError' ? 'timeout' : 'network', detail: String((e && e.message) || e).slice(0, 200) };
+  }
+}
+
+module.exports = { LEGACY_ID, isAnthropic, makeKeyring, absorbKeys, migrateKeys, publicSettings, resolveProvider, buildRequest, readText, chat, embed };

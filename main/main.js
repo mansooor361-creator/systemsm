@@ -140,6 +140,7 @@ ipcMain.handle('llm:clearKey', (_e, providerId) => {
   return true;
 });
 ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
+ipcMain.handle('llm:embed', (_e, req) => LLM.embed(store.getAll(), keyring, req && typeof req === 'object' ? req : {}, (url, opts) => require('electron').net.fetch(url, opts)));
 
 /* v1.6.53: save a text export (CSV, ICS, Markdown) chosen by the user */
 ipcMain.handle('file:saveText', async (_e, name, text) => {
@@ -164,6 +165,13 @@ ipcMain.handle('conn:hasKey', (_e, id) => keyring.has('conn:' + String(id || '')
 
 /* v1.6.51: English translations of documents, one JSON file per document under
    userData/translations (file name = hash of the document id). */
+/* v1.6.54: records of studies / projects and the agent-training set */
+const { makeCollections } = require('./collections');
+let collections = null;
+const coll = () => collections || (collections = makeCollections(path.join(app.getPath('userData'), 'daaix-data'), fs));
+ipcMain.handle('data:read', (_e, name) => coll().read(name));
+ipcMain.handle('data:write', (_e, name, data) => coll().write(name, data));
+
 const trDir = () => path.join(app.getPath('userData'), 'translations');
 const trFile = (docId) => path.join(trDir(), crypto.createHash('sha1').update(String(docId)).digest('hex') + '.json');
 ipcMain.handle('tr:get', (_e, docId) => {

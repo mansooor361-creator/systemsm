@@ -27,6 +27,10 @@ function renderMarkdown(md) {
     e.preventDefault();
     if (window.daaix) window.daaix.openExternal(a.href);
   }));
+  div.querySelectorAll('a.wikilink').forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (typeof App !== 'undefined' && App.openWikiLink) App.openWikiLink(a.dataset.wiki, a.dataset.sec);
+  }));
   return div;
 }
 
@@ -36,9 +40,17 @@ function renderMarkdown(md) {
 function renderMdLines(lines) {
   let html = '', inList = false, buf = [];
 
+  /* v1.6.54: **bold** always renders (also "** text **" with inner spaces and __bold__);
+     [[Doc#Section]] wiki links become internal links to the document by title */
   const inline = (s) => esc(s)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g, (m, t, sec, alias) => {
+      const label = alias || (sec ? t.trim() + ' › ' + sec.trim() : t.trim());
+      const q = (v) => String(v || '').trim().replace(/"/g, '&quot;');
+      return `<a class="wikilink" href="#" data-wiki="${q(t)}" data-sec="${q(sec)}">${label}</a>`;
+    })
+    .replace(/\*\*\s*([^*\n]+?)\s*\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_\n]+?)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*\n]*?)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/\[(\d+)\]/g, '<span class="cite" data-cite="$1">[$1]</span>')
     .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" data-ext="1">$1</a>');
 
@@ -99,11 +111,11 @@ function renderMdLines(lines) {
       if (level <= 5) {
         html += `<h${level} id="${anchor}">${inline(htext)}</h${level}>`;
       } else {
-        /* deep heading (###### only): small heading, collapsed by default with expand state; fold ends at the next heading of level <= 5 */
+        /* v1.6.54: every ###### is its OWN collapsed fold — it ends at the next heading of
+           any level (including the next ######), so consecutive deep headings no longer nest */
         let j = i + 1;
         while (j < lines.length) {
-          const m2 = lines[j].match(/^#{1,6}\s*\S/);
-          if (m2 && m2[0].match(/^#+/)[0].length <= 5) break;
+          if (/^#{1,6}\s*\S/.test(lines[j])) break;
           j++;
         }
         const inner = renderMdLines(lines.slice(i + 1, j));
@@ -220,6 +232,7 @@ const Chat = {
       scopeIds = ids.size ? ids : new Set(['__none__']);
     }
     const llmOpts = { scopeDocIds: scopeIds };
+    if (typeof Training !== 'undefined') query = Training.expandQuery(query);
     if (Agents.activeLlm().ready) {
       const res = await Retrieval.llmAnswer(query, llmOpts);
       if (res) return res;
@@ -255,6 +268,7 @@ const App = {
     KB.addDownloaded(downloaded);
     this._downloadedKbIds = new Set((downloaded || []).map(k => k.id));
     Retrieval.build();
+    if (typeof Training !== 'undefined') Training.load();
     /* v1.6.45: reopen the knowledge base the user had open last time */
     const lastKb = this.settings.currentKbId;
     this.currentKbId = lastKb && KB.kbs.some(k => k.id === lastKb) && this.kbIsOn(lastKb) ? lastKb : null;
@@ -1091,22 +1105,35 @@ const App = {
     if (!list) return;
     const q = (document.getElementById('setToolSearch').value || '').trim().toLowerCase();
     list.innerHTML = '';
-    Tools.list()
-      .filter(t => !q || t.label.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q))
-      .forEach(t => {
+    /* v1.6.54: tidy tool list — grouped by category (one heading per group instead of a
+       chip glued to every name), no decorative glyphs, name / description / switch only */
+    const L = (ar, en) => I18n.lang === 'en' ? en : ar;
+    const groups = [
+      { id: 'legal', title: L('أدوات قانونية', 'Legal tools'), cats: ['legal', 'free', 'paid'] },
+      { id: 'ai', title: L('أدوات الذكاء الاصطناعي', 'AI tools'), cats: ['ai'] },
+      { id: 'hub', title: L('صندوق الأدوات القانونية', 'Legal toolbox'), cats: ['hub'] }
+    ].concat((typeof PRO_CATS !== 'undefined' ? PRO_CATS : []).map(c => ({ id: c.id, title: L(c.ar, c.en), cats: [c.id] })));
+    const tools = Tools.list().filter(t => !q || t.label.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q));
+    const placed = new Set();
+    groups.forEach(g => {
+      const items = tools.filter(t => g.cats.includes(t.cat) && !placed.has(t.id));
+      if (!items.length) return;
+      const sec = document.createElement('div');
+      sec.className = 'tool-set-group';
+      sec.innerHTML = `<div class="tsg-title">${esc(g.title)}<span class="tsg-count">${items.length}</span></div>`;
+      const grid = document.createElement('div');
+      grid.className = 'tsg-grid';
+      items.forEach(t => {
+        placed.add(t.id);
         const row = document.createElement('div');
-        row.className = 'set-card';
+        row.className = 'set-card tool-set-card';
+        row.dataset.tool = t.id;
         row.innerHTML = `
-          <div class="sc-head">
-            <span class="sr-icon mono">${esc(t.glyph || t.icon)}</span>
-            <div class="sr-main">
-              <div class="sr-name">${esc(t.label)} <span class="cat-chip ${t.cat}">${esc(I18n.t('cat_' + t.cat))}</span></div>
-              <div class="sr-desc">${esc(t.desc || '')}</div>
-            </div>
+          <div class="tsc-main">
+            <div class="tsc-name">${esc(t.label)}</div>
+            <div class="tsc-desc">${esc(t.desc || '')}</div>
           </div>
-          <div class="sc-foot">
-            <label class="switch"><input type="checkbox" ${this.toolIsOn(t.id) ? 'checked' : ''} /><span class="sl"></span></label>
-          </div>`;
+          <label class="switch"><input type="checkbox" ${this.toolIsOn(t.id) ? 'checked' : ''} /><span class="sl"></span></label>`;
         row.querySelector('input').onchange = async (e) => {
           this.settings.toolEnabled[t.id] = e.target.checked;
           await window.daaix.settingsSet({ toolEnabled: this.settings.toolEnabled });
@@ -1114,8 +1141,32 @@ const App = {
           this.renderToolRail();
           this.toast(`${e.target.checked ? I18n.t('toolOn') : I18n.t('toolOff')} \u2014 ${t.label}`);
         };
-        list.appendChild(row);
+        grid.appendChild(row);
       });
+      sec.appendChild(grid);
+      list.appendChild(sec);
+    });
+    const rest = tools.filter(t => !placed.has(t.id));
+    if (rest.length) {
+      const sec = document.createElement('div');
+      sec.className = 'tool-set-group';
+      const grid = document.createElement('div');
+      grid.className = 'tsg-grid';
+      rest.forEach(t => {
+        const row = document.createElement('div');
+        row.className = 'set-card tool-set-card';
+        row.innerHTML = `<div class="tsc-main"><div class="tsc-name">${esc(t.label)}</div><div class="tsc-desc">${esc(t.desc || '')}</div></div>
+          <label class="switch"><input type="checkbox" ${this.toolIsOn(t.id) ? 'checked' : ''} /><span class="sl"></span></label>`;
+        row.querySelector('input').onchange = async (e) => {
+          this.settings.toolEnabled[t.id] = e.target.checked;
+          await window.daaix.settingsSet({ toolEnabled: this.settings.toolEnabled });
+          Tools.renderMenu(); this.renderToolRail();
+        };
+        grid.appendChild(row);
+      });
+      sec.appendChild(grid);
+      list.appendChild(sec);
+    }
     if (!list.children.length) list.innerHTML = `<p class="hint">\u2014</p>`;
   },
 
@@ -1136,7 +1187,7 @@ const App = {
 
   /* v1.6.42: Obsidian-style settings — sidebar categories on the start side (right in RTL),
      detail area beside them; the chosen category is persisted like an opened tool. */
-  setNavPanes: ['settings', 'reading', 'updates', 'kbs', 'tools', 'ai'],
+  setNavPanes: ['settings', 'reading', 'updates', 'kbs', 'tools', 'ai', 'training', 'records'],
 
   applySettingsNav(id) {
     document.querySelectorAll('#setTabs .set-tab').forEach(b => b.classList.toggle('active', b.dataset.set === id));
@@ -1145,6 +1196,16 @@ const App = {
       if (pane) pane.classList.toggle('hidden', p !== id);
     });
     if (id === 'reading') this.markUnsetSwatches();
+    /* v1.6.54: agent training centre and records of studies / projects */
+    if (id === 'training' && typeof Training !== 'undefined') Training.renderPane(document.getElementById('trainingRoot'));
+    if (id === 'records' && typeof Records !== 'undefined') Records.renderPane(document.getElementById('recordsRoot'));
+  },
+
+  openSettingsPane(id) {
+    this.openTab({ kind: 'settings' });
+    this.applySettingsNav(id);
+    this.settings.settingsNav = id;
+    if (window.daaix && window.daaix.settingsSet) window.daaix.settingsSet({ settingsNav: id });
   },
 
   bindSettingsTabs() {
@@ -1565,8 +1626,12 @@ const App = {
     clearInterval(tick);
     fill.style.width = '100%';
     stage.textContent = I18n.t('runDone');
-    this._skillResult = result.markdown || '';
-    setTimeout(() => this.showRunResult(result.markdown || ''), 250);
+    /* v1.6.54: organised result with verified sources at the end */
+    const finMd = (typeof AIQ !== 'undefined') ? AIQ.finalize(result.markdown || '', result.citations || []).md : (result.markdown || '');
+    result.markdown = finMd;
+    if (typeof Records !== 'undefined') Records.add({ kind: 'skill', title: (skill.name || skill.id || '') + ' — ' + selText.slice(0, 80), question: selText.slice(0, 800), markdown: finMd, agent: skill.agent || '', skill: skill.id || '', provider: llm.ready ? llm.providerId : 'extractive', model: llm.ready ? llm.model : '', sources: (result.citations || []).map(c => ({ docId: c.docId, docTitle: c.docTitle, articleNum: c.articleNum || '' })) });
+    this._skillResult = finMd;
+    setTimeout(() => this.showRunResult(finMd), 250);
     return result;
   },
 
@@ -2555,20 +2620,16 @@ const App = {
     aEl.className = 'chat-a';
     if (!res.passages || !res.passages.length) {
       aEl.appendChild(renderMarkdown(`> [!WARNING]\n> ${res.answer}`));
+    } else if (typeof AIQ !== 'undefined') {
+      /* v1.6.54: organised answer + verified sources at the end */
+      const fin = AIQ.finalize(res.answer, res.passages);
+      aEl.appendChild(renderMarkdown(fin.body));
+      Agents.wireCites(aEl, res.passages);
+      if (fin.list.items.length) aEl.appendChild(AIQ.renderSources(fin.list));
+      if (typeof Records !== 'undefined') Records.add({ kind: 'chat', title: q, question: q, markdown: fin.md, agent: 'reader-chat', provider: res.mode, sources: res.passages.map(p => ({ docId: p.docId, docTitle: p.docTitle, articleNum: p.articleNum || '' })) });
     } else {
       aEl.appendChild(renderMarkdown(res.answer));
       Agents.wireCites(aEl, res.passages);
-    }
-    if (res.passages && res.passages.length) {
-      const cites = document.createElement('div');
-      cites.className = 'chat-cites';
-      res.passages.forEach(p => {
-        const a = document.createElement('a');
-        a.textContent = p.docTitle + (p.articleNum ? ' (' + p.articleNum + ')' : '');
-        a.onclick = () => this.navInTab({ kind: 'doc', docId: p.docId });
-        cites.appendChild(a);
-      });
-      aEl.appendChild(cites);
     }
     log.appendChild(aEl);
     log.scrollTop = log.scrollHeight;
@@ -2776,6 +2837,41 @@ const App = {
 
   openDocument(id, forceNew) {
     this.openTab({ kind: 'doc', docId: id }, forceNew ? { forceNew: true } : undefined);
+  },
+
+  /* v1.6.54: [[Title#Section]] — open the document whose title matches, then jump to
+     the heading / article whose text matches the section */
+  findDocByTitle(title) {
+    const n = (s) => KB.normChars ? KB.normChars(String(s || '')).replace(/\s+/g, ' ').trim() : String(s || '').trim();
+    const want = n(title);
+    if (!want) return null;
+    const docs = [];
+    (KB.kbs || []).forEach(kb => (kb.documents || []).forEach(d => docs.push(d)));
+    const titles = (d) => [d.title && d.title.ar, d.title && d.title.en, typeof d.title === 'string' ? d.title : ''].filter(Boolean).map(n);
+    return docs.find(d => titles(d).some(t => t === want)) ||
+      docs.find(d => titles(d).some(t => t.startsWith(want) || want.startsWith(t))) ||
+      docs.find(d => titles(d).some(t => t.includes(want))) || null;
+  },
+
+  openWikiLink(title, section) {
+    const doc = this.findDocByTitle(title);
+    if (!doc) { this.toast && this.toast(I18n.t('wikiNotFound') + ': ' + title); return; }
+    this.openDocument(doc.id);
+    if (!section) return;
+    const n = (s) => (KB.normChars ? KB.normChars(String(s || '')) : String(s || '')).replace(/\s+/g, ' ').trim();
+    const want = n(section);
+    setTimeout(() => {
+      const body = document.getElementById('docBody');
+      if (!body) return;
+      const cands = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6,.anum')];
+      const el = cands.find(h => n(h.textContent) === want) || cands.find(h => n(h.textContent).includes(want));
+      if (!el) return;
+      let p = el.closest('details');
+      while (p) { p.open = true; p = p.parentElement && p.parentElement.closest('details'); }
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      el.classList.add('flash-hit');
+      setTimeout(() => el.classList.remove('flash-hit'), 1800);
+    }, 120);
   },
 
 
@@ -3071,7 +3167,8 @@ const App = {
         const aTitle = a.title ? (a.title[I18n.lang] || a.title.ar || a.title.en || '') : '';
         const card = document.createElement('div');
         card.className = 'article-card';
-        card.innerHTML = `<div class="anum">${esc(a.num || '')}${aTitle ? ' — ' + esc(aTitle) : ''}</div><div>${esc(a.text || '')}</div>`;
+        card.innerHTML = `<div class="anum">${esc(a.num || '')}${aTitle ? ' — ' + esc(aTitle) : ''}</div><div class="doc-body art-text">${renderMdLines(String(a.text || '').split('\n'))}</div>`;
+        card.querySelectorAll('a.wikilink').forEach(l => l.addEventListener('click', (e) => { e.preventDefault(); this.openWikiLink(l.dataset.wiki, l.dataset.sec); }));
         bodyEl.appendChild(card);
         amends.filter(m => String(m.article) === String(a.num)).forEach(m => {
           const note = document.createElement('div');

@@ -80,9 +80,16 @@ const Pro = {
   },
 
   aiReady() { return Agents.activeLlm().ready; },
-  async ai(system, prompt, maxTokens) {
+  /* v1.6.54: every tool answer follows the organisation standard; when the passages are
+     given, the verified sources are appended at the end */
+  async ai(system, prompt, maxTokens, passages) {
     const llm = Agents.activeLlm();
-    return Agents.callLlm({ providerId: llm.providerId, model: llm.model, temperature: 0.2, maxTokens: maxTokens || 2500, system, messages: [{ role: 'user', content: prompt }] });
+    const sys = typeof AIQ !== 'undefined' ? system + '\n\n' + AIQ.standard() : system;
+    const md = await Agents.callLlm({ providerId: llm.providerId, model: llm.model, temperature: 0.2, maxTokens: maxTokens || 2500, system: sys, messages: [{ role: 'user', content: prompt }] });
+    if (typeof AIQ === 'undefined' || !passages || !passages.length) return md;
+    const fin = AIQ.finalize(md, passages);
+    if (typeof Records !== 'undefined') Records.add({ kind: 'tool', title: String(prompt).split('\n')[0].slice(0, 120), question: String(prompt).slice(0, 600), markdown: fin.md, agent: 'tool', provider: llm.providerId, model: llm.model, sources: passages.map(p => ({ docId: p.docId, docTitle: p.docTitle, articleNum: p.articleNum || '' })) });
+    return fin.md;
   },
   groundedRules() {
     return this.L('اعتمد فقط على المقاطع المرقّمة [n] من قاعدة المعرفة، وأسند كل حكم إلى رقمها. إن لم تجد نصًا فقل ذلك صراحة. اكتب بالعربية بصيغة Markdown باختصار.',
@@ -392,7 +399,7 @@ const ProRender = {
           try {
             const md = await Pro.ai(Pro.L('أنت مستشار امتثال.', 'You are a compliance adviser.') + ' ' + Pro.groundedRules(),
               Pro.L(`الجهة: ${p.entity || '—'}\nنشاطها: ${p.keywords || '—'}\nالتعديل: ${item.title} — ${item.what} (${item.date})\n\nالمقاطع:\n${Pro.passageBlock(ps)}\n\nاكتب: ## ما الذي تغيّر · ## الأثر على الجهة · ## الإجراءات المطلوبة (جدول: الإجراء | المسؤول المقترح | الأولوية).`,
-                `Entity: ${p.entity || '—'}\nActivity: ${p.keywords || '—'}\nChange: ${item.title} — ${item.what} (${item.date})\n\nPassages:\n${Pro.passageBlock(ps)}\n\nWrite: ## What changed · ## Impact on the entity · ## Actions (table: action | suggested owner | priority).`));
+                `Entity: ${p.entity || '—'}\nActivity: ${p.keywords || '—'}\nChange: ${item.title} — ${item.what} (${item.date})\n\nPassages:\n${Pro.passageBlock(ps)}\n\nWrite: ## What changed · ## Impact on the entity · ## Actions (table: action | suggested owner | priority).`), 2500, ps);
             slot.innerHTML = '';
             slot.appendChild(renderMarkdown(md));
           } catch (e) { slot.innerHTML = `<span class="pro-warn">${esc(Pro.L('تعذّر التحليل', 'Analysis failed'))}</span>`; }

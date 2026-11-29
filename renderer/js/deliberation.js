@@ -135,13 +135,15 @@ const Deliberation = {
         'قواعد صارمة:',
         '- اعتمد فقط على المقاطع المرقّمة [n] المرفقة من قواعد المعرفة. لا تذكر مادة أو نظامًا أو حكمًا أو رقمًا غير موجود فيها.',
         '- أسند كل ادعاء قانوني إلى رقم المقطع [n]. إن لم تجد سندًا فاكتب صراحة: «لا يوجد نص في قاعدة المعرفة» ثم ميّز رأيك التحليلي بعبارة «تحليل:».',
-        '- كن موجزًا ومحددًا (لا يزيد ردك على 250 كلمة). اكتب بالعربية الفصحى بصيغة Markdown.'
+        '- كن موجزًا ومحددًا (لا يزيد ردك على 250 كلمة). اكتب بالعربية الفصحى بصيغة Markdown.',
+        '- انقل النص النظامي حرفيًا داخل اقتباس (>) مع رقم المادة كما ورد، ولا تكتب قسمًا للمصادر في النهاية؛ التطبيق يلحقه تلقائيًا.'
       ].join('\n')
       : [
         'Strict rules:',
         '- Rely only on the numbered passages [n] from the knowledge bases. Never cite a law, article, ruling or number that is not in them.',
         '- Back every legal claim with its passage number [n]. If there is none, say so explicitly ("no text in the knowledge base") and mark your own reasoning with "Analysis:".',
-        '- Be concise and specific (at most 250 words). Answer in English Markdown.'
+        '- Be concise and specific (at most 250 words). Answer in English Markdown.',
+        '- Quote legal text verbatim in a blockquote (>) with its article number as given, and write no Sources section at the end; the app appends it.'
       ].join('\n');
   },
 
@@ -270,7 +272,6 @@ const Deliberation = {
       el.onclick = () => App.navInTab({ kind: 'doc', docId: c.docId, article: c.articleNum || null });
     });
     box.appendChild(src);
-    md.push(`## ${this.t('sources')}`, '', ...passages.map((p, i) => `- [${i + 1}] ${p.docTitle}${p.articleNum ? ' — ' + p.articleNum : ''}`), '');
 
     /* 3) rounds: members of a round speak in parallel and see all earlier rounds */
     const turns = [];
@@ -311,9 +312,18 @@ const Deliberation = {
     } catch (e) {
       finEl.querySelector('.delib-body').innerHTML = `<div class="hint">${esc(this.t('failed'))}</div>`;
     }
-    md.push(`## ${this.t('final')}`, '', finalText, '', '---', `*${this.t('disclaimer')}*`);
+    md.push(`## ${this.t('final')}`, '', finalText, '');
+    /* v1.6.54: verified sources of everything cited in the deliberation, at the end */
+    if (typeof AIQ !== 'undefined') {
+      const allText = turns.map(t => t.text).join('\n') + '\n' + finalText;
+      const list = AIQ.sourcesList(allText, citations);
+      if (list.items.length) { md.push('---', '', AIQ.sourcesMd(list), ''); box.appendChild(AIQ.renderSources(list)); }
+    }
+    md.push('---', `*${this.t('disclaimer')}*`);
     say(`<em>${esc(this.t('disclaimer'))}</em>`, 'delib-disclaimer');
-    return { markdown: md.join('\n'), citations };
+    const markdown = md.join('\n');
+    if (typeof Records !== 'undefined') Records.add({ kind: 'deliberation', title: issue, question: issue, markdown, agent: 'deliberation', provider: chairProv ? chairProv.id : '', model: chairProv ? chairProv.model : '', sources: citations });
+    return { markdown, citations };
   }
 };
 
