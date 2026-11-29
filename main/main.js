@@ -141,6 +141,17 @@ ipcMain.handle('llm:clearKey', (_e, providerId) => {
 });
 ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
 
+/* v1.6.52: legal data API connectors (keys in the keychain as conn:<id>) */
+const Connectors = require('./connectors');
+ipcMain.handle('conn:presets', () => Connectors.PRESETS);
+ipcMain.handle('conn:run', (_e, connector, query, opts) =>
+  Connectors.run(connector, query, keyring, (url, o) => require('electron').net.fetch(url, o), opts && typeof opts === 'object' ? { page: opts.page, sample: !!opts.sample } : {}));
+ipcMain.handle('conn:setKey', (_e, id, key) => {
+  if (!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(String(id || ''))) return false;
+  return keyring.set('conn:' + id, String(key || '').trim());
+});
+ipcMain.handle('conn:hasKey', (_e, id) => keyring.has('conn:' + String(id || '')));
+
 /* v1.6.51: English translations of documents, one JSON file per document under
    userData/translations (file name = hash of the document id). */
 const trDir = () => path.join(app.getPath('userData'), 'translations');

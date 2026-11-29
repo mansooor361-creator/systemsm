@@ -1681,3 +1681,41 @@ html[dir="rtl"] #view-settings .set-adv[open] > summary::before { transform: rot
 #view-settings .tr-instr textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; text-align: left; }
 #view-settings .tr-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
 #view-settings .sc-foot button.primary { width: auto; min-width: 120px; }
+
+/* v1.6.52: legal data API connectors */
+#view-settings .src-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#view-settings .src-tile[data-src=apiconn]::before { content: '\2301'; }
+#view-settings .kb-apiconn-panel {
+  padding: 16px; margin: 4px 0 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+}
+#view-settings .kb-apiconn-panel.hidden { display: none; }
+#view-settings .kb-apiconn-panel > .hint { margin: 0 0 12px; font-size: 12.5px; line-height: 1.7; color: var(--muted); }
+#view-settings .ac-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+#view-settings .ac-grid-wide { grid-template-columns: 1fr; }
+#view-settings .ac-map .ac-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#view-settings .kb-apiconn-panel label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+#view-settings .kb-apiconn-panel input, #view-settings .kb-apiconn-panel select { width: 100%; min-width: 0; }
+#view-settings .ac-actions { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+#view-settings .ac-actions input { flex: 1; }
+#view-settings .ac-docs a { color: var(--accent); }
+#view-settings .ac-result { margin-top: 12px; font-size: 13px; }
+#view-settings .ac-result:empty { display: none; }
+#view-settings .ac-result.warn { color: var(--danger); }
+#view-settings .ac-result ol { margin: 8px 0 0; padding-inline-start: 20px; }
+#view-settings .ac-result li { margin-bottom: 6px; }
+#view-settings .ac-result pre { max-height: 220px; overflow: auto; font-size: 11.5px; background: var(--bg); padding: 8px; border-radius: 6px; white-space: pre-wrap; }
+#view-settings .ac-row {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 8px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+}
+#view-settings .ac-ic { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg3); color: var(--accent); flex: none; }
+#view-settings .ac-main { flex: 1; min-width: 0; }
+#view-settings .ac-main .hint { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-settings .ac-name { font-weight: 700; font-size: 14px; }
+#view-settings .ac-row .ac-q { width: 220px; flex: none; }
+#view-settings .ac-row button { flex: none; }
+@media (max-width: 1200px) { #view-settings .src-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#view-settings .ac-actions > button, #view-settings .ac-row > button { width: auto !important; flex: none !important; }
+#view-settings .ac-actions > input { flex: 1 1 auto !important; width: auto !important; min-width: 160px; }
+#view-settings .ac-row .ac-q { width: 220px !important; flex: none !important; }
+#view-settings .ac-row .ac-main { flex: 1 1 auto; }

@@ -1011,10 +1011,11 @@ const App = {
   renderKbSettings() {
     const list = document.getElementById('kbSettingsList');
     if (!list) return;
+    if (typeof ApiConnectors !== 'undefined') ApiConnectors.renderSaved();
     list.innerHTML = '';
     KB.kbs.forEach(kb => {
       const name = kb.name[I18n.lang] || kb.name.ar || kb.id;
-      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : kb.source === 'github' ? 'GitHub' : I18n.t('kbSourceApi');
+      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : kb.source === 'github' ? 'GitHub' : kb.source === 'api-connector' ? I18n.t('kbSourceApiConn') : I18n.t('kbSourceApi');
       const row = document.createElement('div');
       row.className = 'set-card';
       row.innerHTML = `
@@ -1298,6 +1299,15 @@ const App = {
     };
     this.bindKbProgress();
 
+    /* v1.6.52: legal data API connector builder */
+    const acBtn = document.getElementById('btnKbSourceApiConn');
+    if (acBtn) acBtn.onclick = async () => {
+      const panel = document.getElementById('kbApiConnPanel');
+      const show = panel.classList.contains('hidden');
+      ['kbGithubPanel', 'kbCloudPanel', 'kbPlatformPanel'].forEach(id => { const p = document.getElementById(id); if (p) p.classList.add('hidden'); });
+      panel.classList.toggle('hidden', !show);
+      if (show) await ApiConnectors.renderPanel();
+    };
     document.getElementById('btnKbAddApi').onclick = async () => {
       const status = document.getElementById('kbAddStatus');
       const url = document.getElementById('setKbApiUrl').value.trim();

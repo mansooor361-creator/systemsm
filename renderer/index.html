@@ -344,6 +344,7 @@
             <button id="btnKbSourceGithub" class="src-tile" data-src="github" data-i18n="srcGithub"></button>
             <button id="btnKbSourceCloud" class="src-tile" data-src="cloud" data-i18n="srcCloud"></button>
             <button id="btnKbSourcePlatform" class="src-tile" data-src="platform" data-i18n="srcPlatform"></button>
+            <button id="btnKbSourceApiConn" class="src-tile" data-src="apiconn" data-i18n="srcApiConn"></button>
           </div>
           <span id="kbAddStatus" class="update-status"></span>
           <!-- v1.6.47: GitHub repository as a knowledge-base source -->
@@ -355,6 +356,9 @@
             <button id="btnGhConnect" class="primary" data-i18n="githubConnect"></button>
           </div>
           <div id="kbCloudPanel" class="kb-cloud-panel hidden"></div>
+          <!-- v1.6.52: legal data API connectors -->
+          <div id="kbApiConnPanel" class="kb-apiconn-panel hidden"></div>
+          <div id="kbApiConnList" class="kb-apiconn-list"></div>
           <div id="kbPlatformPanel" class="kb-platform-panel hidden">
             <input id="setKbApiUrl" type="url" data-i18n-ph="kbApiPh" value="https://smartk-ai.com" />
             <input id="setKbApiKey" type="password" data-i18n-ph="platformKey" autocomplete="off" />
@@ -503,6 +507,7 @@
   <script src="js/calculators.js"></script>
   <script src="js/skills.js"></script>
   <script src="js/translate.js"></script>
+  <script src="js/connectors.js"></script>
   <script src="js/agents.js"></script>
   <script src="js/deliberation.js"></script>
   <script src="js/tools.js"></script>

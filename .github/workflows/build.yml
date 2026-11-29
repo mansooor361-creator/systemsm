@@ -25,6 +25,7 @@ jobs:
           node tests/run.js
           node tests/localkb.js
           node tests/llm.js
+          node tests/connectors.js
 
       - name: Build Windows installer
         run: npx electron-builder --win --publish never
