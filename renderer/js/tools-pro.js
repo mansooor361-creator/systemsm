@@ -225,7 +225,7 @@ const ProRender = {
     if (/(يعاقب|يُعاقب|غرامة|عقوبة|\bfine\b|penalt)/i.test(s)) return 'penalty';
     if ((/(يحق\s+ل|يستحق|استحق|entitled)/i.test(s)) && !/(يجب|يلتزم|تلتزم|shall|must)/i.test(s)) return 'right';
     if (/(لا\s+يجوز|يحظر|يُحظر|يمنع|يُمنع|may not|prohibited|shall not)/i.test(s)) return 'prohibition';
-    if (/(خلال\s+\(?\s*\d+|مدة\s+لا\s+تتجاوز|موعد|within\s+\d+|days|يومًا|يوما|أيام|شهر)/i.test(s)) return 'deadline';
+    if (/(خلال\s+\(?\s*[\d\u0660-\u0669]+|خلال\s+(?:ثلاثين|ستين|تسعين|خمسة|عشرة|سبعة)|مدة\s+لا\s+تتجاوز|موعد\s+لا\s+يتجاوز|within\s+\d+|\d+\s+days)/i.test(s)) return 'deadline';
     return 'duty';
   },
   /* sentences with obligation markers, each with its article */
