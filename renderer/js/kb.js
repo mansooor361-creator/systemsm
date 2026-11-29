@@ -44,6 +44,9 @@ const KB = {
           normText: this.normChars(text),
           tokens,
           tokenSet: new Set(tokens),
+          /* v1.6.46: light suffix stems (plurals, attached pronouns) for word matching */
+          stemSet: new Set(tokens.map(t => this.stem(t))),
+          titleStems: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '').map(t => this.stem(t)),
           tokenFreq: freq,
           titleNorm: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '').join(' '),
           titleTokens: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || ''),
@@ -106,6 +109,19 @@ const KB = {
   stripPrefix(w) {
     w = w.replace(/^(\u0627\u0644|\u0648\u0627\u0644|\u0628\u0627\u0644|\u0641\u0627\u0644|\u0644\u0644)/, '');
     if (w.length >= 4 && w.charAt(0) === '\u0648') w = w.slice(1);
+    return w;
+  },
+
+  /* v1.6.46: light Arabic suffix stemmer (after normChars + stripPrefix). Used only to
+     decide whether a search WORD is present (الإجازات ≈ إجازة, خدمته ≈ خدمة); phrase
+     matches and BM25 scores stay on the exact words, so exact matches still rank first. */
+  STEM_SUFFIXES: ['\u062a\u0647\u0645\u0627', '\u062a\u0647\u0645', '\u062a\u0647\u0627', '\u0647\u0645\u0627', '\u062a\u0647',
+    '\u0627\u062a', '\u0627\u0646', '\u0648\u0646', '\u064a\u0646', '\u064a\u0647', '\u0647\u0627', '\u0647\u0645', '\u0643\u0645', '\u0646\u0627', '\u0647', '\u064a'],
+  stem(w) {
+    if (!w || w.length < 4 || !/[\u0600-\u06FF]/.test(w)) return w;
+    for (const suf of this.STEM_SUFFIXES) {
+      if (w.endsWith(suf) && w.length - suf.length >= 3) return w.slice(0, -suf.length);
+    }
     return w;
   },
 
@@ -240,7 +256,12 @@ const KB = {
   /* Excerpt that quotes the ACTUAL matched span: the full phrase when present,
      otherwise the densest run of query tokens, with 6 words of context each side. */
   makeExcerpt(raw, qTokens, pad = 6) {
-    const text = String(raw || '');
+    /* v1.6.46: quote readable text — Markdown markers (#, **, >, list bullets, links)
+       are removed before the excerpt is cut, so results no longer show «###» */
+    const text = String(raw || '')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*>\s?/gm, '')
+      .replace(/^\s*([-*+]|\d+[.)])\s+/gm, '').replace(/\*\*|__|`/g, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s*\n+\s*/g, ' — ');
     if (!text || !qTokens || !qTokens.length) return '';
     const re = /[\u0600-\u06FF\u0041-\u007A\u0030-\u0039\u0660-\u0669]+/g;
     const words = [];
@@ -297,36 +318,48 @@ const KB = {
      tier 2 = every search word in the title
      tier 3 = full searched phrase in the CONTENT
      tier 4 = every search word in the content
-     tier 5 = some words present
-     tier 6 = weak (prefix) matches only */
+     tier 5 = some search words in the title
+     tier 6 = some search words in the content
+     (v1.6.44 removed weak prefix-only matches) */
   searchTier(entry, qTokens, phrase) {
     const titleNorm = entry.titleNorm != null ? entry.titleNorm
       : this.tokenize((entry.doc.title && (entry.doc.title.ar || entry.doc.title.en)) || '').join(' ');
     const titlePhrase = titleNorm.includes(phrase);
     let titleWords = 0;
-    for (const q of qTokens) if (entry.titleTokens && entry.titleTokens.includes(q)) titleWords++;
+    for (const q of qTokens) {
+      if ((entry.titleTokens && entry.titleTokens.includes(q)) ||
+          (entry.titleStems && entry.titleStems.includes(this.stem(q)))) titleWords++;
+    }
     const ntext = entry.normText || entry.text || '';
     const bodyPhrase = ntext.includes(phrase);
     const occ = bodyPhrase ? ntext.split(phrase).length - 1 : 0;
     let words = 0;
-    for (const q of qTokens) if (entry.tokenSet && entry.tokenSet.has(q)) words++;
+    for (const q of qTokens) {
+      if ((entry.tokenSet && entry.tokenSet.has(q)) || (entry.stemSet && entry.stemSet.has(this.stem(q)))) words++;
+    }
     if (titlePhrase) return { tier: 1, words, occ };
     if (titleWords === qTokens.length) return { tier: 2, words, occ };
     if (bodyPhrase) return { tier: 3, words, occ };
     if (words === qTokens.length) return { tier: 4, words, occ };
-    if (titleWords > 0 || words > 0) return { tier: 5, words, occ };
+    /* v1.6.45: partial matches keep the title-first rule too —
+       some words in the TITLE (tier 5) before some words in the CONTENT (tier 6) */
+    if (titleWords > 0) return { tier: 5, words, occ };
+    if (words > 0) return { tier: 6, words, occ };
     /* v1.6.44: the weak lenient (prefix-only) rank is REMOVED — documents that
        never contain the searched words (not even as a word start) no longer
        appear; only real matches are displayed. */
     return null;
   },
 
-  search(query, limit = 2000) {
+  /* v1.6.45: opts.kbIds (a Set) limits the search to the opened knowledge base(s) */
+  search(query, limit = 2000, opts = {}) {
     const qTokens = this.tokenize(query);
     if (!qTokens.length) return [];
     const phrase = qTokens.join(' ');
+    const kbIds = opts && opts.kbIds ? opts.kbIds : null;
     const scored = [];
     for (const entry of this.index) {
+      if (kbIds && !kbIds.has(entry.kbId)) continue;
       const st = this.searchTier(entry, qTokens, phrase);
       if (!st) continue;
       const bm = this.bm25(qTokens, entry);
@@ -340,7 +373,28 @@ const KB = {
       if (b.bm.score !== a.bm.score) return b.bm.score - a.bm.score;
       return (b.st.occ || 0) - (a.st.occ || 0);
     });
-    const hits = scored.slice(0, limit).map(({ entry, st, bm }) => {
+    /* v1.6.47: how many times the searched text appears in each document — the
+       phrase when it occurs, otherwise every occurrence of the searched words
+       (including their plural / suffixed forms) */
+    const qStemList = qTokens.map(t => this.stem(t));
+    const qStems = new Set(qStemList);
+    let totalMatches = 0;
+    scored.forEach(s => {
+      const toks = s.entry.tokens;
+      const st = s.entry.stemList || (s.entry.stemList = toks.map(t => this.stem(t)));
+      let m = 0;
+      /* the whole searched text, word after word */
+      for (let i = 0; i + qStemList.length <= st.length; i++) {
+        let k = 0;
+        while (k < qStemList.length && st[i + k] === qStemList[k]) k++;
+        if (k === qStemList.length) m++;
+      }
+      /* otherwise every place one of the searched words appears */
+      if (!m) for (const t of st) if (qStems.has(t)) m++;
+      s.matches = Math.max(1, m);
+      totalMatches += s.matches;
+    });
+    const hits = scored.slice(0, limit).map(({ entry, st, bm, matches }) => {
       const excerpt = this.makeExcerpt(entry.raw, qTokens);
       const lang = (typeof I18n !== 'undefined' && I18n.lang) || 'ar';
       const title = entry.doc.title[lang] || entry.doc.title.ar || entry.doc.title.en || '';
@@ -349,19 +403,23 @@ const KB = {
         titleHtml: this.highlightExcerpt(title, qTokens),
         excerpt, snippet: excerpt || this.snippetFor(entry.text, qTokens),
         excerptHtml: this.highlightExcerpt(excerpt, qTokens),
-        articleNum: this.findArticle(entry, qTokens)
+        articleNum: this.findArticle(entry, qTokens),
+        matches
       };
     });
     /* v1.6.43: the REAL total of matches — the result count is no longer a fixed number */
     hits.total = scored.length;
+    hits.totalMatches = totalMatches;
     return hits;
   },
 
-  searchSemantic(query, limit = 40) {
+  searchSemantic(query, limit = 40, opts = {}) {
     const qTokens = this.tokenize(query);
     if (!qTokens.length) return [];
+    const kbIds = opts && opts.kbIds ? opts.kbIds : null;
     const results = [];
     for (const entry of this.index) {
+      if (kbIds && !kbIds.has(entry.kbId)) continue;
       const set = entry.tokenSet || new Set(entry.tokens);
       let hits = 0;
       for (const q of qTokens) {

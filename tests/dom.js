@@ -498,9 +498,10 @@ function bootDom() {
     const items = doc.querySelectorAll('#searchResults .sr-item');
     assert(items.length >= 3, 'results visible in the in-page results block');
     assert(doc.getElementById('updatesFeed').classList.contains('hidden'), 'updates feed hidden while the results page is open');
-    assert(doc.getElementById('homeLauncher').classList.contains('hidden'), 'launcher hidden while the results page is open');
+    assert(!doc.getElementById('homeLauncher'), 'v1.6.45: no tools launcher on the home page');
     assert(doc.querySelector('#searchResults .sr-kbname'), 'searched KB name in results header');
-    assert(doc.querySelectorAll('#searchResults .sr-cat').length === 8, '8 classification chips centered');
+    /* v1.6.46: chips list «All» + only the document types found in the results */
+    assert(doc.querySelectorAll('#searchResults .sr-cat').length >= 2, 'classification chips for the types found');
     assert(doc.querySelector('#searchResults .sr-cat.active').dataset.cat === 'all', 'all chip active by default');
     assert(doc.querySelector('#searchResults .sr-count').textContent.includes('3') ||
            doc.querySelector('#searchResults .sr-count').textContent.length > 1, 'result count shown');
@@ -908,7 +909,7 @@ function bootDom() {
     const full = css.filter(r => r.selectorText === 'body.chat-expanded #docProps').pop();
     assert(tocHide && tocHide.style.display === 'none', 'expanded: TOC hidden (full window)');
     assert(centerHide && centerHide.style.display === 'none', 'expanded: center column hidden (full window)');
-    assert(full && full.style.width === '100%', 'expanded: chat column takes full width');
+    assert(full && full.style.maxWidth === 'none' && String(full.style.flex).startsWith('1'), 'expanded: chat column grows to the full width');
     doc.querySelector('#rightTabs .rtab[data-tab="rulings"]').click();
     assert(!doc.body.classList.contains('chat-expanded'), 'switching to another right tab reverts expansion');
     assert(doc.getElementById('docChatExpand').textContent === '\u2922', 'expand icon restored');
@@ -1477,40 +1478,110 @@ function bootDom() {
     assert(!doc.body.style.getPropertyValue('--font-ui'), '--font-ui removed on reset');
     assert(doc.getElementById('setFontSize').value === '16', 'size input refilled with default');
   });
-  test('v1.6.36: home launcher lists only enabled tools as cards', () => {
-    App.renderHomeLauncher();
-    const total = window.eval('Tools').list().length;
-    const cards = doc.querySelectorAll('#homeTools .home-tool');
-    assert(cards.length === total, 'all tools enabled by default \u2192 all listed');
-    App.settings.toolEnabled = Object.assign({}, App.settings.toolEnabled, { ocr: false });
-    App.renderHomeLauncher();
-    const after = doc.querySelectorAll('#homeTools .home-tool');
-    assert(after.length === total - 1, 'disabled tool removed from launcher');
+  test('v1.6.45: home page shows no tools — the enabled tools live in the side rail only', () => {
+    assert(!doc.getElementById('homeTools'), 'home tools section removed');
+    assert(App.renderHomeLauncher === undefined, 'launcher renderer removed');
+    assert(doc.querySelectorAll('#toolRail .tool-rail-btn').length > 0, 'enabled tools still in the rail');
   });
-  test('v1.6.41 keeps home to tools + feed — recent-docs section removed', () => {
+  test('v1.6.45: home updates follow the opened knowledge base', () => {
+    const kbs = window.eval('KB').kbs;
+    const withUpdates = kbs.filter(k => (k.documents || []).some(d => (d.versionHistory || []).length));
+    assert(withUpdates.length > 0, 'precondition: a KB with updates');
+    const target = withUpdates[0];
+    App.setCurrentKb(target.id);
+    assert(App.settings.currentKbId === target.id, 'opened KB persisted');
+    assert(doc.getElementById('feedKbName').textContent.length > 0, 'opened KB name under the feed title');
+    const titles = [...doc.querySelectorAll('#updatesFeed .feed-title-doc')].map(x => x.textContent);
+    const own = new Set(target.documents.map(d => d.title.ar || d.title.en));
+    assert(titles.length > 0 && titles.every(t => own.has(t)), 'only updates of the opened KB');
+    App.setCurrentKb('no-such-kb');
+    assert(doc.querySelector('#updatesFeed .feed-empty') || doc.querySelectorAll('#updatesFeed .feed-item').length > 0, 'unknown id falls back without crashing');
+    App.setCurrentKb(null);
+    assert(App.currentKbId === null, 'back to all enabled KBs');
+  });
+  test('v1.6.46: each heading wraps its section once — no runaway nesting', () => {
+    const KBx = window.eval('KB');
+    const withBody = KBx.index.map(e => e.doc).find(d => d.body && /^#{1,6}\s/m.test(d.body));
+    assert(withBody, 'precondition: a document with headings');
+    App.openDocument(withBody.id);
+    const body = doc.getElementById('docBody');
+    const heads = body.querySelectorAll('h1, h2, h3, h4, h5, h6').length;
+    const secs = body.querySelectorAll('.doc-sec').length;
+    assert(secs <= heads, `sections (${secs}) never exceed headings (${heads})`);
+    let depth = 0, el = body.querySelector('.doc-sec');
+    while (el) { depth++; el = el.querySelector(':scope > .doc-sec'); }
+    assert(depth <= 6, 'section depth at most 6, got ' + depth);
+  });
+  test('v1.6.46: chat expand covers the page and ignores the column width', () => {
+    const props = doc.getElementById('docProps');
+    App.settings.propsW = 300; App.applyColumnWidths();
+    doc.querySelector('#rightTabs .rtab[data-tab="chat"]').click();
+    doc.getElementById('docChatExpand').click();
+    assert(doc.body.classList.contains('chat-expanded'), 'expanded');
+    assert(props.style.width === '' && props.style.maxWidth === '', 'inline width cleared');
+    doc.getElementById('docChatExpand').click();
+    assert(!doc.body.classList.contains('chat-expanded'), 'collapsed');
+    assert(props.style.width === '300px', 'column width restored');
+    doc.querySelector('#rightTabs .rtab[data-tab="amend"]').click();
+  });
+  test('v1.6.46: long names scroll toward the hidden side of their own language', () => {
+    assert(App.textIsRtl('نظام العمل') === true, 'Arabic is RTL');
+    assert(App.textIsRtl('Labour Law نظام') === false, 'first strong letter decides');
+    assert(typeof App.startMarquee === 'function' && typeof App.stopMarquee === 'function', 'marquee helpers');
+    const el = doc.createElement('span'); el.className = 'tab-title'; el.textContent = 'x';
+    App.startMarquee(el); App.stopMarquee(el);
+    assert(el.textContent === 'x' && !el.querySelector('.mq-inner'), 'no change when nothing overflows');
+  });
+  test('v1.6.46: search type filters list only the types found, with counts', () => {
+    App.setCurrentKb(null); App.searchCat = 'all';
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: 'العمل' });
+    const chips = [...doc.querySelectorAll('#searchResults .sr-cat')];
+    assert(chips.length >= 2 && chips[0].dataset.cat === 'all', 'All first');
+    assert(chips.every(c => c.querySelector('.sr-cat-n')), 'each chip has a count');
+    const total = +chips[0].querySelector('.sr-cat-n').textContent;
+    const sum = chips.slice(1).reduce((a, c) => a + (+c.querySelector('.sr-cat-n').textContent), 0);
+    assert(total === sum, 'type counts add up to the total');
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
+  test('v1.6.47: search covers every enabled knowledge base and counts documents and matches', () => {
+    App.setCurrentKb(null); App.searchCat = 'all'; App.searchKb = 'all';
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: 'العمل' });
+    const count = doc.querySelector('#searchResults .sr-count').textContent;
+    assert(/\d+\s*وثيقة\s*·\s*\d+\s*موضع/.test(count), 'documents and matches counted: ' + count);
+    const items = [...doc.querySelectorAll('#searchResults .sr-item')];
+    assert(items.length && items.every(i => i.querySelector('.sr-hits')), 'each result shows its match count');
+    const KBx = window.eval('KB');
+    const enabled = KBx.kbs.filter(k => App.kbIsOn(k.id)).map(k => k.id);
+    const kbsInResults = new Set(App._srFull.map(r => r.doc.kbId));
+    assert([...kbsInResults].every(id => enabled.includes(id)), 'only enabled knowledge bases');
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
+  test('v1.6.45: search results page groups title matches before content matches', () => {
+    App.setCurrentKb(null);
+    App.setSearchMode('text');
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: 'العمل' });
+    const groups = [...doc.querySelectorAll('#searchResults .sr-group')];
+    assert(groups.length >= 1, 'group headers present');
+    const order = groups.map(g => g.textContent);
+    const ti = order.indexOf('مطابقة في العنوان');
+    const ci = order.indexOf('مطابقة في المحتوى');
+    assert(ti === -1 || ci === -1 || ti < ci, 'title group before content group');
+    assert(App.tabs.find(x => x.id === App.activeTab).kind === 'search', 'a results page, no document opened');
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
+  test('v1.6.41 recent-docs section removed', () => {
     assert(!doc.getElementById('homeRecent'), 'homeRecent section removed');
     assert(!doc.querySelector('.home-recent-chip'), 'no recent chips anywhere');
     assert(App.trackRecentDoc === undefined, 'tracker removed');
-    App.renderHomeLauncher();
-    assert(doc.querySelectorAll('#homeTools .home-tool').length > 0, 'tools section still renders');
   });
   console.log('\n\u2014 v1.6.37: top search, hairline separators, full-width settings, KB delete, reading styles \u2014');
-  test('v1.6.37: tools render as rows with desc + chip; home search removed in v1.6.38', () => {
-    App.renderHomeLauncher();
-    const rows = doc.querySelectorAll('#homeTools .home-tool');
-    assert(rows.length > 0, 'tool rows rendered');
-    const r0 = rows[0];
-    assert(r0.querySelector('.ht-desc'), 'row shows description');
-    assert(r0.querySelector('.ht-chip'), 'row shows category chip');
-    assert(r0.querySelector('.ht-label'), 'row shows label');
-  });
   test('v1.6.38: no second search box or brand on home \u2014 only the topbar search remains', () => {
     assert(!doc.getElementById('homeQuick'), 'home launcher search input removed');
     assert(!doc.getElementById('homeQuickResults'), 'home launcher quick results removed');
     assert(!doc.querySelector('.home-topbar'), 'home top bar removed');
     assert(!doc.querySelector('.home-brand'), 'home brand removed');
     assert(doc.getElementById('globalSearch'), 'topbar search remains');
-    assert(doc.querySelector('#homeTools'), 'tools section remains');
+    assert(!doc.querySelector('#homeTools'), 'v1.6.45: tools section removed from home');
     assert(!doc.querySelector('[data-i18n="homeRecent"]') && !doc.getElementById('homeRecent'), 'recent section gone since v1.6.41');
   });
   test('v1.6.38: factory reset restores defaults for appearance/layout', async () => {

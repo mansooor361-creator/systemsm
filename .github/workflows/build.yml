@@ -21,7 +21,9 @@ jobs:
         run: npm ci
 
       - name: Run logic tests
-        run: node tests/run.js
+        run: |
+          node tests/run.js
+          node tests/localkb.js
 
       - name: Build Windows installer
         run: npx electron-builder --win --publish never
@@ -40,3 +42,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.exe
+
+  ui-tests:
+    # Informational: the DOM suite needs Node 22 (jsdom's undici uses zlib zstd),
+    # so it runs in its own job and never blocks the Windows build.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: DOM tests
+        run: node tests/dom.js
+      - name: Agent tests
+        run: node tests/agents.js

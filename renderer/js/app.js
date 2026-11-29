@@ -256,6 +256,9 @@ const App = {
     KB.addDownloaded(downloaded);
     this._downloadedKbIds = new Set((downloaded || []).map(k => k.id));
     Retrieval.build();
+    /* v1.6.45: reopen the knowledge base the user had open last time */
+    const lastKb = this.settings.currentKbId;
+    this.currentKbId = lastKb && KB.kbs.some(k => k.id === lastKb) && this.kbIsOn(lastKb) ? lastKb : null;
 
 
     this.bindTopbar();
@@ -266,6 +269,7 @@ const App = {
     this.bindSkillsCtx();
     this.bindReaderTabs();
     this.bindLogin();
+    this.bindMarquee();
     this.renderAll();
     I18n.apply();
 
@@ -276,6 +280,64 @@ const App = {
     /* v1.6.31: watched connectors — check for new items every minute */
     this._connChecking = false;
     setInterval(() => { this.autoCheckConnectors(); }, 60000);
+
+    /* v1.6.47: linked GitHub repositories — check at start-up, then every 30 minutes */
+    setTimeout(() => this.autoSyncGithub(), 4000);
+    setInterval(() => this.autoSyncGithub(), 30 * 60 * 1000);
+  },
+
+  /* ---------- v1.6.46: long names scroll on hover ----------
+     A truncated document name (window tab, index item, search result, update card)
+     slides on hover to reveal the hidden part. Arabic names slide toward the right
+     and English names toward the left, following the direction of the name itself. */
+  MARQUEE_SEL: '.tab-title, .toc-label, .sr-item .t, .feed-title-doc',
+
+  textIsRtl(text) {
+    const m = String(text || '').match(/[A-Za-z\u00C0-\u024F]|[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
+    return !!(m && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(m[0]));
+  },
+
+  startMarquee(el) {
+    if (!el || el.dataset.mq === 'on') return;
+    const text = el.textContent;
+    const rtl = this.textIsRtl(text);
+    el.dataset.mqDir = el.style.direction || '';
+    el.style.direction = rtl ? 'rtl' : 'ltr';
+    const over = el.scrollWidth - el.clientWidth;
+    if (over <= 2) { el.style.direction = el.dataset.mqDir; return; }
+    if (!el.title) { el.title = text; el.dataset.mqTitle = '1'; }
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) return;
+    el.dataset.mq = 'on';
+    el.classList.add('mq-on');
+    const inner = document.createElement('span');
+    inner.className = 'mq-inner';
+    inner.textContent = text;
+    el.textContent = '';
+    el.appendChild(inner);
+    const dist = over + 8;
+    inner.style.setProperty('--mq-dist', (rtl ? dist : -dist) + 'px');
+    inner.style.animationDuration = Math.max(2, dist / 45).toFixed(2) + 's';
+  },
+
+  stopMarquee(el) {
+    if (!el || el.dataset.mq !== 'on') return;
+    const inner = el.querySelector(':scope > .mq-inner');
+    el.textContent = inner ? inner.textContent : el.textContent;
+    el.classList.remove('mq-on');
+    el.style.direction = el.dataset.mqDir || '';
+    delete el.dataset.mq; delete el.dataset.mqDir;
+  },
+
+  bindMarquee() {
+    document.addEventListener('mouseover', (e) => {
+      const el = e.target && e.target.closest && e.target.closest(this.MARQUEE_SEL);
+      if (el) this.startMarquee(el);
+    });
+    document.addEventListener('mouseout', (e) => {
+      const el = e.target && e.target.closest && e.target.closest(this.MARQUEE_SEL);
+      if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) this.stopMarquee(el);
+    });
   },
 
   /* ---------- v1.6.25: Obsidian-style quick switcher (Ctrl+O) ---------- */
@@ -569,24 +631,29 @@ const App = {
       }
       return 0;
     };
+    /* v1.6.46: each heading is wrapped exactly ONCE. The previous loop re-found the
+       same heading after wrapping and nested up to 500 empty sections, which pushed the
+       document text far below the first screen (and slowed long documents). */
     for (let n = 1; n <= 6; n++) {
       const parents = [container, ...container.querySelectorAll('*')];
       for (const parent of parents) {
-        let guard = 0;
-        while (guard++ < 500) {
-          const kids = [...(parent.children || [])];
-          const idx = kids.findIndex(k => k.matches && k.matches('h' + n));
-          if (idx === -1) break;
-          let j = idx + 1;
+        const kids = [...(parent.children || [])];
+        let i = 0;
+        while (i < kids.length) {
+          if (!(kids[i].matches && kids[i].matches('h' + n))) { i++; continue; }
+          let j = i + 1;
           while (j < kids.length) {
             const lvl = headLvl(kids[j]);
             if (lvl && lvl <= n) break;
             j++;
           }
-          const sec = document.createElement('div');
-          sec.className = 'doc-sec lvl-' + n;
-          kids[idx].insertAdjacentElement('afterend', sec);
-          kids.slice(idx + 1, j).forEach(k => sec.appendChild(k));
+          if (j > i + 1) {
+            const sec = document.createElement('div');
+            sec.className = 'doc-sec lvl-' + n;
+            kids[i].insertAdjacentElement('afterend', sec);
+            kids.slice(i + 1, j).forEach(k => sec.appendChild(k));
+          }
+          i = j;
         }
       }
     }
@@ -609,7 +676,6 @@ const App = {
   renderAll() {
     this.renderKbPicker();
     this.renderToolRail();
-    this.renderHomeLauncher();
     this.renderFeed();
     this.renderAccount();
     this.renderAiSettings();
@@ -791,6 +857,26 @@ const App = {
   kbIsOn(id) { return (this.settings.kbEnabled || {})[id] !== false; },
   toolIsOn(id) { return (this.settings.toolEnabled || {})[id] !== false; },
 
+  /* v1.6.45: the opened knowledge base drives the home updates and the search scope.
+     null = all enabled knowledge bases. */
+  setCurrentKb(id) {
+    this.currentKbId = id || null;
+    this.settings.currentKbId = this.currentKbId;
+    if (window.daaix && window.daaix.settingsSet) window.daaix.settingsSet({ currentKbId: this.currentKbId });
+    this.renderKbPicker();
+    this.renderFeed();
+  },
+
+  scopeKbIds() {
+    if (this.currentKbId && KB.kbs.some(k => k.id === this.currentKbId)) return new Set([this.currentKbId]);
+    return new Set(KB.kbs.filter(k => this.kbIsOn(k.id)).map(k => k.id));
+  },
+
+  scopeKbName() {
+    const kb = this.currentKbId && KB.kbs.find(k => k.id === this.currentKbId);
+    return kb ? (kb.name[I18n.lang] || kb.name.ar || kb.id) : I18n.t('chatAll');
+  },
+
   renderKbPicker() {
     const menu = document.getElementById('kbPickerMenu');
     menu.innerHTML = '';
@@ -803,18 +889,19 @@ const App = {
     all.textContent = '\ud83c\udf10 ' + I18n.t('all');
     all.onclick = () => {
       menu.classList.add('hidden');
-      this.currentKbId = null;
+      this.setCurrentKb(null);
       this.currentCat = 'all';
       this.goHome();
     };
     menu.appendChild(all);
+    if (!this.currentKbId) all.classList.add('active-mode');
     KB.kbs.filter(kb => this.kbIsOn(kb.id)).forEach(kb => {
       const b = document.createElement('button');
-      b.className = 'kb-menu-item';
+      b.className = 'kb-menu-item' + (this.currentKbId === kb.id ? ' active-mode' : '');
       b.textContent = `${kb.icon || '\ud83d\udcda'} ${kb.name[I18n.lang] || kb.name.ar} (${(kb.documents || []).length})`;
       b.onclick = () => {
         menu.classList.add('hidden');
-        this.currentKbId = kb.id;
+        this.setCurrentKb(kb.id);
         this.currentCat = 'all';
         this.goHome();
         this.toast(`${kb.icon || '\ud83d\udcda'} ${kb.name[I18n.lang] || kb.name.ar}`);
@@ -911,7 +998,7 @@ const App = {
     list.innerHTML = '';
     KB.kbs.forEach(kb => {
       const name = kb.name[I18n.lang] || kb.name.ar || kb.id;
-      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : I18n.t('kbSourceApi');
+      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : kb.source === 'github' ? 'GitHub' : I18n.t('kbSourceApi');
       const row = document.createElement('div');
       row.className = 'set-card';
       row.innerHTML = `
@@ -919,17 +1006,21 @@ const App = {
           <span class="sr-icon">${kb.icon || '\ud83d\udcda'}</span>
           <div class="sr-main">
             <div class="sr-name">${esc(name)} <span class="cat-chip src">${esc(src)}</span></div>
-            <div class="sr-desc">${(kb.documents || []).length} ${I18n.t('documentsPl')}</div>
+            <div class="sr-desc">${(kb.documents || []).length} ${I18n.t('documentsPl')}${kb.source === 'github' ? ` \u00b7 <span dir="ltr">${esc(kb.repo || '')}@${esc(kb.branch || '')} \u00b7 ${esc(kb.version || '')}</span> \u00b7 ${esc(kb.updated || '')}` : ''}</div>
           </div>
         </div>
         <div class="sc-foot">
           ${kb.sourcePath ? `<button class="ghost-btn kb-rescan">${I18n.t('refreshKb')}</button>` : ''}
+          ${kb.source === 'github' ? `<button class="ghost-btn kb-ghsync">${I18n.t('githubSyncNow')}</button>` : ''}
           <label class="switch"><input type="checkbox" ${this.kbIsOn(kb.id) ? 'checked' : ''} /><span class="sl"></span></label>
           <button class="danger kb-del">${I18n.t('kbDelete')}</button>
         </div>`;
       row.querySelector('input').onchange = async (e) => {
         this.settings.kbEnabled[kb.id] = e.target.checked;
         await window.daaix.settingsSet({ kbEnabled: this.settings.kbEnabled });
+        /* v1.6.45: a disabled knowledge base can no longer be the opened one */
+        if (!e.target.checked && this.currentKbId === kb.id) this.setCurrentKb(null);
+        else this.renderFeed();
         this.renderKbPicker();
         this.toast(`${e.target.checked ? I18n.t('toolOn') : I18n.t('toolOff')} \u2014 ${name}`);
       };
@@ -946,6 +1037,9 @@ const App = {
           } else this.toast((res && res.error) || '\u2014');
         };
       }
+      if (kb.source === 'github') {
+        row.querySelector('.kb-ghsync').onclick = () => this.syncGithub({ repo: kb.repo, branch: kb.branch, force: true }, row.querySelector('.sr-desc'));
+      }
       /* v1.6.37: delete a KB — two-step confirm; downloaded/local KBs are removed
          from disk, sample KBs are remembered as deleted and filtered at boot */
       const delBtn = row.querySelector('.kb-del');
@@ -958,6 +1052,7 @@ const App = {
         }
         const isDownloaded = (this._downloadedKbIds || new Set()).has(kb.id) || !!kb.sourcePath;
         if (isDownloaded && window.daaix.kbDeleteDownloaded) await window.daaix.kbDeleteDownloaded(kb.id);
+        if (kb.source === 'github' && window.daaix.githubForget) await window.daaix.githubForget(kb.repo);
         else {
           const del = new Set(this.settings.deletedSampleKbs || []);
           del.add(kb.id);
@@ -966,6 +1061,7 @@ const App = {
         }
         KB.kbs = KB.kbs.filter(k => k.id !== kb.id);
         KB.rebuild();
+        if (this.currentKbId === kb.id) this.setCurrentKb(null);
         this.renderAll();
         this.toast(I18n.t('kbDeleted'));
       };
@@ -1050,6 +1146,55 @@ const App = {
     if (saved && this.setNavPanes.includes(saved) && btns.some(b => b.dataset.set === saved)) this.applySettingsNav(saved);
   },
 
+  /* v1.6.47: download / update a GitHub knowledge base. Returns true on success. */
+  githubError(res) {
+    const st = res && res.status;
+    if (res && res.error === 'bad-repo') return I18n.t('githubErrRepo');
+    if (res && res.error === 'no-secure-storage') return I18n.t('githubErrStorage');
+    if (st === 401) return I18n.t('githubErrToken');
+    if (st === 403 || st === 429) return I18n.t('githubErrLimit');
+    if (st === 404) return I18n.t('githubErrNotFound');
+    return I18n.t('githubErrNet') + (res && res.error ? ' (' + res.error + ')' : '');
+  },
+
+  async syncGithub(opts, statusEl, quiet) {
+    if (!window.daaix.githubSync) return false;
+    if (statusEl) statusEl.textContent = '...';
+    const res = await window.daaix.githubSync(opts);
+    if (!res || !res.ok) {
+      const msg = this.githubError(res);
+      if (statusEl) statusEl.textContent = msg;
+      if (!quiet) this.toast(msg);
+      return false;
+    }
+    if (res.unchanged) {
+      if (statusEl) statusEl.textContent = I18n.t('githubUpToDate');
+      if (!quiet) this.toast(I18n.t('githubUpToDate'));
+      return true;
+    }
+    KB.kbs = KB.kbs.filter(k => k.id !== res.kb.id);
+    KB.addDownloaded([res.kb]);
+    (this._downloadedKbIds || (this._downloadedKbIds = new Set())).add(res.kb.id);
+    Retrieval.build();
+    await window.daaix.kbSaveDownloaded(res.kb);
+    this.renderAll();
+    const msg = `${I18n.t('githubSynced')}: ${res.count} \u00b7 +${res.added} \u00b7 \u270e${res.changed}${res.removed ? ' \u00b7 \u2212' + res.removed : ''}`;
+    if (statusEl) statusEl.textContent = msg;
+    if (!quiet || res.added || res.changed || res.removed) this.toast(msg);
+    return true;
+  },
+
+  /* check every linked repository for a new commit (one API call each) */
+  async autoSyncGithub() {
+    if (this._ghSyncing) return;
+    this._ghSyncing = true;
+    try {
+      for (const kb of KB.kbs.filter(k => k.source === 'github' && k.repo)) {
+        await this.syncGithub({ repo: kb.repo, branch: kb.branch }, null, true);
+      }
+    } finally { this._ghSyncing = false; }
+  },
+
   async doImportFolder(statusEl) {
     statusEl.textContent = '...';
     const res = await window.daaix.importFolder();
@@ -1076,6 +1221,11 @@ const App = {
   bindViews() {
     document.getElementById('docChatExpand').onclick = () => {
       const expanded = document.body.classList.toggle('chat-expanded');
+      /* v1.6.46: the right column carries an inline width (resizable column); the
+         expanded chat must ignore it to cover the whole document page */
+      const props = document.getElementById('docProps');
+      if (expanded && props) { props.style.width = ''; props.style.minWidth = ''; props.style.maxWidth = ''; }
+      if (!expanded) this.applyColumnWidths();
       document.getElementById('docChatExpand').textContent = expanded ? '\u2923' : '\u2922';
     };
     document.getElementById('btnFeedView').onclick = () => this.toggleFeedView();
@@ -1096,13 +1246,30 @@ const App = {
 
     /* v1.6.32: folder import removed from the settings page — KB management keeps its own import */
     document.getElementById('btnKbSourceFolder').onclick = () => this.doImportFolder(document.getElementById('kbAddStatus'));
+    /* v1.6.47: link a GitHub repository */
+    document.getElementById('btnKbSourceGithub').onclick = () => {
+      document.getElementById('kbPlatformPanel').classList.add('hidden');
+      document.getElementById('kbCloudPanel').classList.add('hidden');
+      document.getElementById('kbGithubPanel').classList.toggle('hidden');
+    };
+    document.getElementById('btnGhConnect').onclick = async () => {
+      const repo = document.getElementById('setGhRepo').value.trim();
+      const branch = document.getElementById('setGhBranch').value.trim();
+      const tokenEl = document.getElementById('setGhToken');
+      if (!repo) { this.toast(I18n.t('githubRepoPh')); return; }
+      const ok = await this.syncGithub({ repo, branch, token: tokenEl.value.trim(), force: true }, document.getElementById('kbAddStatus'));
+      tokenEl.value = '';
+      if (ok) document.getElementById('kbGithubPanel').classList.add('hidden');
+    };
     document.getElementById('btnKbSourceCloud').onclick = () => {
+      document.getElementById('kbGithubPanel').classList.add('hidden');
       document.getElementById('kbPlatformPanel').classList.add('hidden');
       const panel = document.getElementById('kbCloudPanel');
       panel.classList.toggle('hidden');
       if (!panel.classList.contains('hidden')) this.renderCloudPanel();
     };
     document.getElementById('btnKbSourcePlatform').onclick = () => {
+      document.getElementById('kbGithubPanel').classList.add('hidden');
       document.getElementById('kbCloudPanel').classList.add('hidden');
       document.getElementById('kbPlatformPanel').classList.toggle('hidden');
     };
@@ -1189,7 +1356,7 @@ const App = {
     /* v1.6.38: restore factory appearance/layout in one click (side of the first card) */
     document.getElementById('btnFactoryReset').onclick = async () => {
       const resetKeys = {};
-      ['fontFam', 'fontSize', 'fontColor', 'paperBg', 'tocW', 'propsW', 'propsCollapsed',
+      ['fontFam', 'fontSize', 'fontColor', 'paperBg', 'tocW', 'propsW', 'propsCollapsed', 'tocHidden',
        'hBg1', 'hBg2', 'hBg3', 'hBg4', 'hBg5', 'hBg6',
          'hFont1', 'hFont2', 'hFont3', 'hFont4', 'hFont5', 'hFont6',
          'hSize1', 'hSize2', 'hSize3', 'hSize4', 'hSize5', 'hSize6',
@@ -1955,10 +2122,16 @@ const App = {
 
   renderFeed() {
     const feed = document.getElementById('updatesFeed');
+    if (!feed) return;
     feed.innerHTML = '';
     this.applyFeedView();
+    /* v1.6.45: updates of the OPENED knowledge base only (all enabled ones when none is chosen) */
+    const scope = this.scopeKbIds();
+    const kbLabel = document.getElementById('feedKbName');
+    if (kbLabel) kbLabel.textContent = this.scopeKbName();
     const items = [];
     KB.index.forEach(e => {
+      if (!scope.has(e.kbId)) return;
       (e.doc.versionHistory || []).forEach(v => {
         items.push({
           date: v.date || '',
@@ -1970,6 +2143,10 @@ const App = {
       });
     });
     items.sort((a, b) => String(b.date).localeCompare(String(a.date), 'ar'));
+    if (!items.length) {
+      feed.innerHTML = `<p class="hint feed-empty">${esc(I18n.t('feedEmpty'))}</p>`;
+      return;
+    }
     items.slice(0, 10).forEach(it => {
       const isNew = (it.doc.versionHistory || []).length === 1 || it.version === 1;
       const card = document.createElement('div');
@@ -1991,6 +2168,7 @@ const App = {
   /* ---------- search: textual + semantic modes, detailed result cards ---------- */
   searchMode: 'text',
   searchCat: 'all',
+  searchKb: 'all',
 
   setSearchMode(mode) {
     this.searchMode = mode;
@@ -2032,34 +2210,59 @@ const App = {
     box.innerHTML = '';
     const active = query.length >= 2;
     if (!active) return;
-    const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000) : KB.search(query, 2000);
+    /* v1.6.47: search ALL documents of every enabled knowledge base; the results page
+       then narrows by knowledge base and by document type, each with its count */
+    const enabled = new Set(KB.kbs.filter(k => this.kbIsOn(k.id)).map(k => k.id));
+    const scope = { kbIds: enabled };
+    const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
     this._srTotal = (all && all.total != null) ? all.total : all.length;
-    const results = this.searchCat === 'all' ? all : all.filter(r => r.doc.type === this.searchCat);
+    if (!this.searchKb || (this.searchKb !== 'all' && !all.some(r => r.doc.kbId === this.searchKb))) this.searchKb = 'all';
+    const inKb = this.searchKb === 'all' ? all : all.filter(r => r.doc.kbId === this.searchKb);
+    const results = this.searchCat === 'all' ? inKb : inKb.filter(r => r.doc.type === this.searchCat);
     this._srFull = results;
     this._srQT = query.split(/\s+/);
 
-    const kbName = this.currentKbId && KB.kbs.find(k => k.id === this.currentKbId)
-      ? KB.kbs.find(k => k.id === this.currentKbId).name[I18n.lang] || KB.kbs.find(k => k.id === this.currentKbId).name.ar
-      : I18n.t('chatAll');
+    const kbName = this.searchKb === 'all' ? I18n.t('allKbs')
+      : ((KB.kbs.find(k => k.id === this.searchKb) || {}).name || {})[I18n.lang] || this.searchKb;
+    const matchCount = (list) => list.reduce((n, r) => n + (r.matches || 1), 0);
 
     const head = document.createElement('div');
     head.className = 'sr-head';
-    const cats = [['all', 'catAll'], ['law', 'type_law_pl'], ['regulation', 'type_regulation_pl'],
-      ['decision', 'type_decision_pl'], ['agreement', 'type_agreement_pl'],
-      ['ruling', 'type_ruling_pl'], ['principle', 'type_principle_pl'], ['circular', 'type_circular_pl']];
+    /* v1.6.46: type filters list only the types found for this search, with counts —
+       imported Markdown documents (type note) included — instead of 7 fixed chips */
+    const order = ['law', 'regulation', 'decision', 'agreement', 'ruling', 'principle', 'circular', 'note'];
+    const counts = {};
+    inKb.forEach(r => { const t = r.doc.type || 'note'; counts[t] = (counts[t] || 0) + 1; });
+    if (this.searchCat !== 'all' && !counts[this.searchCat]) this.searchCat = 'all';
+    const cats = [['all', I18n.t('catAll'), inKb.length]]
+      .concat(order.filter(t => counts[t]).map(t => [t, I18n.docTypeNamePl(t), counts[t]]));
+    const kbCounts = new Map();
+    all.forEach(r => kbCounts.set(r.doc.kbId, (kbCounts.get(r.doc.kbId) || 0) + 1));
+    const kbChips = kbCounts.size > 1 ? [['all', I18n.t('allKbs'), all.length]].concat(
+      KB.kbs.filter(k => kbCounts.has(k.id)).map(k => [k.id, k.name[I18n.lang] || k.name.ar || k.id, kbCounts.get(k.id)])) : [];
     head.innerHTML = `
       <div class="sr-query">${esc(I18n.t('searchLabel'))}: «${esc(query)}»</div>
       <div class="sr-kbname">\ud83d\udcda ${esc(kbName)}</div>
-      <div class="sr-cats">${cats.map(([c, key]) =>
-        `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${I18n.t(key)}</button>`).join('')}</div>
-      <div class="sr-count">${results.length} ${I18n.t('resultsCount')}</div>`;
-    head.querySelectorAll('.sr-cat').forEach(b => {
+      ${kbChips.length ? `<div class="sr-cats sr-kbs">${kbChips.map(([id, label, n]) =>
+        `<button class="sr-cat sr-kb ${this.searchKb === id ? 'active' : ''}" data-kb="${esc(id)}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>` : ''}
+      <div class="sr-cats">${cats.map(([c, label, n]) =>
+        `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>
+      <div class="sr-count">${results.length} ${I18n.t('docsMatched')} \u00b7 ${matchCount(results)} ${I18n.t('matchesFound')}</div>`;
+    head.querySelectorAll('.sr-cat[data-cat]').forEach(b => {
       b.onclick = () => { this.searchCat = b.dataset.cat; this.search(q); };
+    });
+    head.querySelectorAll('.sr-cat[data-kb]').forEach(b => {
+      b.onclick = () => { this.searchKb = b.dataset.kb; this.searchCat = 'all'; this.search(q); };
     });
     box.appendChild(head);
 
     if (!results.length) {
-      box.innerHTML += `<p class="hint" style="text-align:center;padding:20px">${I18n.t('noResults')}</p>`;
+      /* v1.6.46: append (not innerHTML +=) so the filter chips keep their click handlers */
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.style.cssText = 'text-align:center;padding:20px';
+      p.textContent = I18n.t('noResults');
+      box.appendChild(p);
       return;
     }
     this.renderSearchChunk(box, 0);
@@ -2071,13 +2274,27 @@ const App = {
     const page = 40;
     if (start === 0) {
       this._srShown = 0;
-      [...box.querySelectorAll('.sr-item')].forEach(x => x.remove());
+      [...box.querySelectorAll('.sr-item, .sr-group')].forEach(x => x.remove());
       const more = box.querySelector('.sr-more');
       if (more) more.remove();
     }
     const from = start === 0 ? 0 : this._srShown;
     const to = Math.min(results.length, from + page);
-    results.slice(from, to).forEach(r => box.appendChild(this.buildSearchItem(r)));
+    if (start === 0) this._srGroup = null;
+    /* v1.6.45: the results page is split into title matches, then content matches,
+       then partial matches (tiers 1-2 / 3-4 / 5-6 from KB.search) */
+    const moreBefore = box.querySelector('.sr-more');
+    results.slice(from, to).forEach(r => {
+      const g = r.tier == null ? null : (r.tier <= 2 ? 'title' : r.tier <= 4 ? 'content' : 'partial');
+      if (g && g !== this._srGroup) {
+        this._srGroup = g;
+        const h = document.createElement('div');
+        h.className = 'sr-group';
+        h.textContent = I18n.t(g === 'title' ? 'srGroupTitle' : g === 'content' ? 'srGroupContent' : 'srGroupPartial');
+        box.insertBefore(h, moreBefore);
+      }
+      box.insertBefore(this.buildSearchItem(r), moreBefore);
+    });
     this._srShown = to;
     let moreBtn = box.querySelector('.sr-more');
     if (to < results.length) {
@@ -2101,7 +2318,7 @@ const App = {
     const item = document.createElement('div');
     item.className = 'sr-item';
     item.innerHTML = `
-      <div class="sr-top"><div class="t">${titleHtml}</div><span class="chip type t-${doc.type}">${I18n.docTypeName(doc.type)}</span>${r.articleNum ? `<span class="chip art">${esc(I18n.t('articleChip'))} ${esc(r.articleNum)}</span>` : ''}</div>
+      <div class="sr-top"><div class="t">${titleHtml}</div><span class="chip type t-${doc.type}">${I18n.docTypeName(doc.type)}</span>${r.articleNum ? `<span class="chip art">${esc(I18n.t('articleChip'))} ${esc(r.articleNum)}</span>` : ''}${r.matches ? `<span class="chip sr-hits" title="${esc(I18n.t('matchesFound'))}">${r.matches} ${esc(I18n.t('matchesFound'))}</span>` : ''}</div>
       ${r.excerptHtml ? `<div class="sr-snippet">${r.excerptHtml}</div>` : (r.snippet ? `<div class="sr-snippet">${esc(r.snippet)}</div>` : '')}
       <a class="sr-open" href="#">${I18n.t('viewDetails')} \u2190</a>
       <div class="sr-props">
@@ -2110,6 +2327,7 @@ const App = {
         <div><span>${I18n.t('docNumber')}:</span> ${esc(doc.issueTool ? doc.issueTool.number : (doc.number || '\u2014'))}</div>
         <div><span>${I18n.t('issueToolDate')}:</span> ${esc(doc.issueTool ? doc.issueTool.date : (doc.date || '\u2014'))}</div>
         <div><span>${I18n.t('legislativeStatus')}:</span> ${I18n.t('status_' + (doc.status || 'in_force'))}</div>
+        <div><span>${I18n.t('kbLabel')}:</span> ${esc(((KB.kbs.find(k => k.id === doc.kbId) || {}).name || {})[I18n.lang] || ((KB.kbs.find(k => k.id === doc.kbId) || {}).name || {}).ar || '\u2014')}</div>
       </div>`;
     const open = () => {
       document.getElementById('globalSearch').value = '';
@@ -2139,7 +2357,7 @@ const App = {
         ['amend', 'rulings', 'relations', 'chat'].forEach(t =>
           document.getElementById('rpane' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== btn.dataset.tab));
         if (btn.dataset.tab !== 'chat' && document.body.classList.contains('chat-expanded')) {
-          document.body.classList.remove('chat-expanded');
+          document.body.classList.remove('chat-expanded'); this.applyColumnWidths();
           const ex = document.getElementById('docChatExpand');
           if (ex) ex.textContent = '\u2922';
         }
@@ -2155,6 +2373,9 @@ const App = {
     document.getElementById('btnTocToggle').onclick = () => {
       const toc = document.getElementById('docToc');
       const hidden = toc.classList.toggle('collapsed');
+      /* v1.6.45: the index column's hide/show state is remembered like the right column's */
+      this.settings.tocHidden = hidden;
+      window.daaix.settingsSet({ tocHidden: hidden });
       document.getElementById('btnTocToggle').textContent = hidden ? '❯' : '❮';
     };
     /* v1.6.36: resizable TOC / props columns + props collapse toggle */
@@ -2284,9 +2505,8 @@ const App = {
   renderView(t) {
     if (t.kind === 'home') {
       this.showView('home');
-      /* v1.6.44: restore the regular home page (launcher + updates feed) */
-      const hl = document.getElementById('homeLauncher');
-      if (hl) hl.classList.remove('hidden');
+      /* v1.6.45: the home page is the updates feed of the opened knowledge base only */
+      this.renderFeed();
       const feed = document.getElementById('updatesFeed');
       if (feed) feed.classList.remove('hidden');
       const fh = document.getElementById('feedHead');
@@ -2297,8 +2517,6 @@ const App = {
     else if (t.kind === 'search') {
       /* v1.6.44: the results page REPLACES the updates feed in this window */
       this.showView('home');
-      const hl = document.getElementById('homeLauncher');
-      if (hl) hl.classList.add('hidden');
       const feed = document.getElementById('updatesFeed');
       if (feed) feed.classList.add('hidden');
       const fh = document.getElementById('feedHead');
@@ -2347,10 +2565,19 @@ const App = {
       const n = c.querySelector('.anum');
       return n && n.textContent.trim().startsWith(target);
     }) || cards.find(c => (c.textContent || '').includes(target));
-    if (card) {
-      card.classList.add('article-flash');
-      card.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      setTimeout(() => card.classList.remove('article-flash'), 1600);
+    /* v1.6.46: Markdown documents have no article cards — a citation points to the
+       heading of its section (e.g. «المادة الخامسة والثمانون») */
+    const norm = (x) => KB.tokenize(x).join(' ');
+    const heading = card ? null : [...bodyEl.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+      .find(h => norm(h.textContent) === norm(target)) ||
+      (card ? null : [...bodyEl.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(h => norm(h.textContent).startsWith(norm(target))));
+    const el = card || heading;
+    if (el) {
+      let p = el.parentElement;
+      while (p && p !== bodyEl) { if (p.tagName === 'DETAILS') p.open = true; p = p.parentElement; }
+      el.classList.add('article-flash');
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      setTimeout(() => el.classList.remove('article-flash'), 1600);
     }
   },
 
@@ -2417,23 +2644,6 @@ const App = {
     this.openTab({ kind: 'doc', docId: id }, forceNew ? { forceNew: true } : undefined);
   },
 
-  /* v1.6.36: new-tab launcher — activated tools, recent docs, inline KB search */
-  renderHomeLauncher() {
-    const toolsBox = document.getElementById('homeTools');
-    if (!toolsBox) return;
-    toolsBox.innerHTML = '';
-    Tools.list().filter(t => this.toolIsOn(t.id)).forEach(t => {
-      const row = document.createElement('button');
-      row.className = 'home-tool';
-      row.title = t.desc || '';
-      row.innerHTML = `<span class="ht-icon mono">${t.icon}</span>` +
-        `<span class="ht-main"><span class="ht-label">${esc(t.label)}</span>` +
-        `<span class="ht-desc">${esc(t.desc || '')}</span></span>` +
-        `<span class="ht-chip cat-chip ${t.cat}">${esc(I18n.t('cat_' + t.cat))}</span>`;
-      row.onclick = () => this.openTab({ kind: 'tools', toolId: t.id }, { forceNew: true });
-      toolsBox.appendChild(row);
-    });
-  },
 
 
   /* v1.6.36: resizable columns (Obsidian-style drag splitters) */
@@ -2476,6 +2686,10 @@ const App = {
       props.style.width = w + 'px'; props.style.minWidth = w + 'px'; props.style.maxWidth = w + 'px';
     }
     if (props) props.classList.toggle('collapsed', this.settings.propsCollapsed === true);
+    const tocEl = document.getElementById('docToc');
+    if (tocEl) tocEl.classList.toggle('collapsed', this.settings.tocHidden === true);
+    const tocBtn = document.getElementById('btnTocToggle');
+    if (tocBtn) tocBtn.textContent = this.settings.tocHidden === true ? '\u276f' : '\u276e';
     const btn = document.getElementById('btnPropsToggle');
     if (btn) btn.textContent = this.settings.propsCollapsed === true ? '\u276e' : '\u276f';
   },
@@ -2487,7 +2701,7 @@ const App = {
     this.editing = false;
     const editBtn = document.getElementById('btnEditDoc');
     if (editBtn) { editBtn.textContent = '\u2298'; editBtn.title = I18n.t('editLockTitle'); }
-    document.body.classList.remove('chat-expanded');
+    document.body.classList.remove('chat-expanded'); this.applyColumnWidths();
     const ex = document.getElementById('docChatExpand');
     if (ex) ex.textContent = '\u2922';
     this.docChatScope = [];
@@ -2577,6 +2791,9 @@ const App = {
     }
     if (doc.body) bodyEl.appendChild(renderMarkdown(doc.body));
     this.wrapReadingSections(bodyEl);
+    /* v1.6.46: the text follows the document's own language — an Arabic document reads
+       right-to-left even in the English interface, and an English one left-to-right */
+    bodyEl.dir = this.textIsRtl(doc.body || (doc.title && (doc.title.ar || doc.title.en)) || '') ? 'rtl' : 'ltr';
   },
 
   renderOriginal(doc) {

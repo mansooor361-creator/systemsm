@@ -237,6 +237,35 @@ test('search still ranks exact title match first after optimization', () => {
   assert((r[0].doc.title.ar || r[0].doc.title.en || '').includes('نظام العمل'), 'top result is labor law');
 });
 
+console.log('\n— v1.6.45: title-first search scoped to the opened knowledge base —');
+test('v1.6.45: title matches rank before content matches, partial title before partial content', () => {
+  const mini = { kbs: [{ id: 'k1', name: { ar: 'k', en: 'k' }, documents: [
+    { id: 'content-full', type: 'law', title: { ar: 'نظام أ', en: 'a' }, body: 'يستحق العامل مكافأة نهاية الخدمة عند الانتهاء' },
+    { id: 'title-full', type: 'regulation', title: { ar: 'لائحة مكافأة نهاية الخدمة', en: 'b' }, body: 'نص قصير' },
+    { id: 'content-some', type: 'law', title: { ar: 'نظام ج', en: 'c' }, body: 'نهاية العقد' },
+    { id: 'title-some', type: 'law', title: { ar: 'نظام الخدمة المدنية', en: 'd' }, body: 'نص آخر' }
+  ] }] };
+  KB.load(mini);
+  const r = KB.search('مكافأة نهاية الخدمة');
+  const ids = r.map(x => x.doc.id);
+  assert(ids[0] === 'title-full', 'title phrase first, got ' + ids.join(','));
+  assert(ids.indexOf('content-full') < ids.indexOf('title-some'), 'full content match before partial title');
+  assert(ids.indexOf('title-some') < ids.indexOf('content-some'), 'partial title before partial content');
+  assert(r.find(x => x.doc.id === 'title-some').tier === 5 && r.find(x => x.doc.id === 'content-some').tier === 6, 'tiers 5 and 6');
+  KB.load(sample);
+});
+test('v1.6.45: kbIds scope limits search to the opened knowledge base', () => {
+  const all = KB.search('العمل', 200);
+  const kbIdsInAll = new Set(all.map(x => x.doc.kbId));
+  const first = [...kbIdsInAll][0];
+  const scoped = KB.search('العمل', 200, { kbIds: new Set([first]) });
+  assert(scoped.length > 0 && scoped.every(x => x.doc.kbId === first), 'only the opened KB');
+  const none = KB.search('العمل', 200, { kbIds: new Set(['no-such-kb']) });
+  assert(none.length === 0, 'unknown KB gives no results');
+  const sem = KB.searchSemantic('العمل', 200, { kbIds: new Set(['no-such-kb']) });
+  assert(sem.length === 0, 'semantic search is scoped too');
+});
+
 console.log('\n\u2014 v1.6.24: search engine overhaul \u2014');
 test('Arabic normalization: hamza/alef forms, taa marbuta, alef maqsura, tatweel, diacritics', () => {
   assert(KB.normChars('\u0627\u0644\u0623\u0639\u0645\u0627\u0644') === '\u0627\u0644\u0627\u0639\u0645\u0627\u0644', 'alef forms unified');

@@ -41,6 +41,21 @@ const Retrieval = {
         });
       });
 
+      /* v1.6.46 (review R1): documents without structured articles — every Markdown
+         knowledge base linked from a folder — are indexed from their BODY, one passage per
+         heading section, so the grounded chat can answer from the real text and cite the
+         section it came from. */
+      if (!(doc.articles || []).length && doc.body) {
+        const normTitle = String(title).trim();
+        this.bodyPassages(doc.body).map(c => (c.heading === normTitle ? { heading: '', text: c.text } : c)).forEach(c => {
+          this.passages.push({
+            docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
+            articleNum: c.heading || null, kind: 'body',
+            text: (c.heading ? c.heading + ': ' : '') + c.text
+          });
+        });
+      }
+
       (doc.versionHistory || []).forEach(v => {
         this.passages.push({
           docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
@@ -66,6 +81,34 @@ const Retrieval = {
     });
   },
 
+  /* split a Markdown body into heading sections of at most ~1200 characters */
+  bodyPassages(body) {
+    const MAX = 1200;
+    const clean = (l) => l.replace(/^\s*>\s?/, '').replace(/^\s*([-*+]|\d+[.)])\s+/, '')
+      .replace(/\*\*|__|`/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
+    const text = String(body).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+    const out = [];
+    let heading = '', buf = [];
+    const flush = () => {
+      const paras = buf.join('\n').split(/\n\s*\n/).map(p => p.split('\n').map(clean).filter(Boolean).join(' ')).filter(Boolean);
+      let cur = '';
+      paras.forEach(p => {
+        if (cur && (cur.length + p.length) > MAX) { out.push({ heading, text: cur }); cur = ''; }
+        cur = cur ? cur + ' ' + p : p;
+        while (cur.length > MAX * 1.5) { out.push({ heading, text: cur.slice(0, MAX) }); cur = cur.slice(MAX); }
+      });
+      if (cur) out.push({ heading, text: cur });
+      buf = [];
+    };
+    text.split(/\r?\n/).forEach(line => {
+      const m = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+      if (m) { flush(); heading = clean(m[1]); }
+      else buf.push(line);
+    });
+    flush();
+    return out;
+  },
+
   retrieve(query, opts = {}) {
     const qTokens = KB.tokenize(query);
     if (!qTokens.length) return [];
@@ -77,7 +120,9 @@ const Retrieval = {
       const m = KB.matchScore(qTokens, p.tokens, p);
       if (!m.ok) continue;
       let score = m.total;
-      if (p.kind === 'article') score *= 1.25;
+      if (p.kind === 'article' || p.kind === 'body') score *= 1.25;
+      /* v1.6.46: the metadata line (title, number, date…) only wins when nothing in the text matches */
+      if (p.kind === 'meta') score *= 0.6;
       if (p.kind === 'relation' || p.kind === 'version') score *= 0.9;
       if (m.exact + m.partial >= 3) score *= 1.3;
       scored.push({ ...p, score, matched: qTokens.slice(0, m.exact + m.partial) });
