@@ -280,6 +280,10 @@ const App = {
     /* v1.6.31: watched connectors — check for new items every minute */
     this._connChecking = false;
     setInterval(() => { this.autoCheckConnectors(); }, 60000);
+
+    /* v1.6.47: linked GitHub repositories — check at start-up, then every 30 minutes */
+    setTimeout(() => this.autoSyncGithub(), 4000);
+    setInterval(() => this.autoSyncGithub(), 30 * 60 * 1000);
   },
 
   /* ---------- v1.6.46: long names scroll on hover ----------
@@ -994,7 +998,7 @@ const App = {
     list.innerHTML = '';
     KB.kbs.forEach(kb => {
       const name = kb.name[I18n.lang] || kb.name.ar || kb.id;
-      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : I18n.t('kbSourceApi');
+      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : kb.source === 'github' ? 'GitHub' : I18n.t('kbSourceApi');
       const row = document.createElement('div');
       row.className = 'set-card';
       row.innerHTML = `
@@ -1002,11 +1006,12 @@ const App = {
           <span class="sr-icon">${kb.icon || '\ud83d\udcda'}</span>
           <div class="sr-main">
             <div class="sr-name">${esc(name)} <span class="cat-chip src">${esc(src)}</span></div>
-            <div class="sr-desc">${(kb.documents || []).length} ${I18n.t('documentsPl')}</div>
+            <div class="sr-desc">${(kb.documents || []).length} ${I18n.t('documentsPl')}${kb.source === 'github' ? ` \u00b7 <span dir="ltr">${esc(kb.repo || '')}@${esc(kb.branch || '')} \u00b7 ${esc(kb.version || '')}</span> \u00b7 ${esc(kb.updated || '')}` : ''}</div>
           </div>
         </div>
         <div class="sc-foot">
           ${kb.sourcePath ? `<button class="ghost-btn kb-rescan">${I18n.t('refreshKb')}</button>` : ''}
+          ${kb.source === 'github' ? `<button class="ghost-btn kb-ghsync">${I18n.t('githubSyncNow')}</button>` : ''}
           <label class="switch"><input type="checkbox" ${this.kbIsOn(kb.id) ? 'checked' : ''} /><span class="sl"></span></label>
           <button class="danger kb-del">${I18n.t('kbDelete')}</button>
         </div>`;
@@ -1032,6 +1037,9 @@ const App = {
           } else this.toast((res && res.error) || '\u2014');
         };
       }
+      if (kb.source === 'github') {
+        row.querySelector('.kb-ghsync').onclick = () => this.syncGithub({ repo: kb.repo, branch: kb.branch, force: true }, row.querySelector('.sr-desc'));
+      }
       /* v1.6.37: delete a KB — two-step confirm; downloaded/local KBs are removed
          from disk, sample KBs are remembered as deleted and filtered at boot */
       const delBtn = row.querySelector('.kb-del');
@@ -1044,6 +1052,7 @@ const App = {
         }
         const isDownloaded = (this._downloadedKbIds || new Set()).has(kb.id) || !!kb.sourcePath;
         if (isDownloaded && window.daaix.kbDeleteDownloaded) await window.daaix.kbDeleteDownloaded(kb.id);
+        if (kb.source === 'github' && window.daaix.githubForget) await window.daaix.githubForget(kb.repo);
         else {
           const del = new Set(this.settings.deletedSampleKbs || []);
           del.add(kb.id);
@@ -1137,6 +1146,55 @@ const App = {
     if (saved && this.setNavPanes.includes(saved) && btns.some(b => b.dataset.set === saved)) this.applySettingsNav(saved);
   },
 
+  /* v1.6.47: download / update a GitHub knowledge base. Returns true on success. */
+  githubError(res) {
+    const st = res && res.status;
+    if (res && res.error === 'bad-repo') return I18n.t('githubErrRepo');
+    if (res && res.error === 'no-secure-storage') return I18n.t('githubErrStorage');
+    if (st === 401) return I18n.t('githubErrToken');
+    if (st === 403 || st === 429) return I18n.t('githubErrLimit');
+    if (st === 404) return I18n.t('githubErrNotFound');
+    return I18n.t('githubErrNet') + (res && res.error ? ' (' + res.error + ')' : '');
+  },
+
+  async syncGithub(opts, statusEl, quiet) {
+    if (!window.daaix.githubSync) return false;
+    if (statusEl) statusEl.textContent = '...';
+    const res = await window.daaix.githubSync(opts);
+    if (!res || !res.ok) {
+      const msg = this.githubError(res);
+      if (statusEl) statusEl.textContent = msg;
+      if (!quiet) this.toast(msg);
+      return false;
+    }
+    if (res.unchanged) {
+      if (statusEl) statusEl.textContent = I18n.t('githubUpToDate');
+      if (!quiet) this.toast(I18n.t('githubUpToDate'));
+      return true;
+    }
+    KB.kbs = KB.kbs.filter(k => k.id !== res.kb.id);
+    KB.addDownloaded([res.kb]);
+    (this._downloadedKbIds || (this._downloadedKbIds = new Set())).add(res.kb.id);
+    Retrieval.build();
+    await window.daaix.kbSaveDownloaded(res.kb);
+    this.renderAll();
+    const msg = `${I18n.t('githubSynced')}: ${res.count} \u00b7 +${res.added} \u00b7 \u270e${res.changed}${res.removed ? ' \u00b7 \u2212' + res.removed : ''}`;
+    if (statusEl) statusEl.textContent = msg;
+    if (!quiet || res.added || res.changed || res.removed) this.toast(msg);
+    return true;
+  },
+
+  /* check every linked repository for a new commit (one API call each) */
+  async autoSyncGithub() {
+    if (this._ghSyncing) return;
+    this._ghSyncing = true;
+    try {
+      for (const kb of KB.kbs.filter(k => k.source === 'github' && k.repo)) {
+        await this.syncGithub({ repo: kb.repo, branch: kb.branch }, null, true);
+      }
+    } finally { this._ghSyncing = false; }
+  },
+
   async doImportFolder(statusEl) {
     statusEl.textContent = '...';
     const res = await window.daaix.importFolder();
@@ -1188,13 +1246,30 @@ const App = {
 
     /* v1.6.32: folder import removed from the settings page — KB management keeps its own import */
     document.getElementById('btnKbSourceFolder').onclick = () => this.doImportFolder(document.getElementById('kbAddStatus'));
+    /* v1.6.47: link a GitHub repository */
+    document.getElementById('btnKbSourceGithub').onclick = () => {
+      document.getElementById('kbPlatformPanel').classList.add('hidden');
+      document.getElementById('kbCloudPanel').classList.add('hidden');
+      document.getElementById('kbGithubPanel').classList.toggle('hidden');
+    };
+    document.getElementById('btnGhConnect').onclick = async () => {
+      const repo = document.getElementById('setGhRepo').value.trim();
+      const branch = document.getElementById('setGhBranch').value.trim();
+      const tokenEl = document.getElementById('setGhToken');
+      if (!repo) { this.toast(I18n.t('githubRepoPh')); return; }
+      const ok = await this.syncGithub({ repo, branch, token: tokenEl.value.trim(), force: true }, document.getElementById('kbAddStatus'));
+      tokenEl.value = '';
+      if (ok) document.getElementById('kbGithubPanel').classList.add('hidden');
+    };
     document.getElementById('btnKbSourceCloud').onclick = () => {
+      document.getElementById('kbGithubPanel').classList.add('hidden');
       document.getElementById('kbPlatformPanel').classList.add('hidden');
       const panel = document.getElementById('kbCloudPanel');
       panel.classList.toggle('hidden');
       if (!panel.classList.contains('hidden')) this.renderCloudPanel();
     };
     document.getElementById('btnKbSourcePlatform').onclick = () => {
+      document.getElementById('kbGithubPanel').classList.add('hidden');
       document.getElementById('kbCloudPanel').classList.add('hidden');
       document.getElementById('kbPlatformPanel').classList.toggle('hidden');
     };
@@ -2093,6 +2168,7 @@ const App = {
   /* ---------- search: textual + semantic modes, detailed result cards ---------- */
   searchMode: 'text',
   searchCat: 'all',
+  searchKb: 'all',
 
   setSearchMode(mode) {
     this.searchMode = mode;
@@ -2134,15 +2210,21 @@ const App = {
     box.innerHTML = '';
     const active = query.length >= 2;
     if (!active) return;
-    /* v1.6.45: search only the opened knowledge base (or all enabled ones) */
-    const scope = { kbIds: this.scopeKbIds() };
+    /* v1.6.47: search ALL documents of every enabled knowledge base; the results page
+       then narrows by knowledge base and by document type, each with its count */
+    const enabled = new Set(KB.kbs.filter(k => this.kbIsOn(k.id)).map(k => k.id));
+    const scope = { kbIds: enabled };
     const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
     this._srTotal = (all && all.total != null) ? all.total : all.length;
-    const results = this.searchCat === 'all' ? all : all.filter(r => r.doc.type === this.searchCat);
+    if (!this.searchKb || (this.searchKb !== 'all' && !all.some(r => r.doc.kbId === this.searchKb))) this.searchKb = 'all';
+    const inKb = this.searchKb === 'all' ? all : all.filter(r => r.doc.kbId === this.searchKb);
+    const results = this.searchCat === 'all' ? inKb : inKb.filter(r => r.doc.type === this.searchCat);
     this._srFull = results;
     this._srQT = query.split(/\s+/);
 
-    const kbName = this.scopeKbName();
+    const kbName = this.searchKb === 'all' ? I18n.t('allKbs')
+      : ((KB.kbs.find(k => k.id === this.searchKb) || {}).name || {})[I18n.lang] || this.searchKb;
+    const matchCount = (list) => list.reduce((n, r) => n + (r.matches || 1), 0);
 
     const head = document.createElement('div');
     head.className = 'sr-head';
@@ -2150,17 +2232,27 @@ const App = {
        imported Markdown documents (type note) included — instead of 7 fixed chips */
     const order = ['law', 'regulation', 'decision', 'agreement', 'ruling', 'principle', 'circular', 'note'];
     const counts = {};
-    all.forEach(r => { const t = r.doc.type || 'note'; counts[t] = (counts[t] || 0) + 1; });
-    const cats = [['all', I18n.t('catAll'), all.length]]
+    inKb.forEach(r => { const t = r.doc.type || 'note'; counts[t] = (counts[t] || 0) + 1; });
+    if (this.searchCat !== 'all' && !counts[this.searchCat]) this.searchCat = 'all';
+    const cats = [['all', I18n.t('catAll'), inKb.length]]
       .concat(order.filter(t => counts[t]).map(t => [t, I18n.docTypeNamePl(t), counts[t]]));
+    const kbCounts = new Map();
+    all.forEach(r => kbCounts.set(r.doc.kbId, (kbCounts.get(r.doc.kbId) || 0) + 1));
+    const kbChips = kbCounts.size > 1 ? [['all', I18n.t('allKbs'), all.length]].concat(
+      KB.kbs.filter(k => kbCounts.has(k.id)).map(k => [k.id, k.name[I18n.lang] || k.name.ar || k.id, kbCounts.get(k.id)])) : [];
     head.innerHTML = `
       <div class="sr-query">${esc(I18n.t('searchLabel'))}: «${esc(query)}»</div>
       <div class="sr-kbname">\ud83d\udcda ${esc(kbName)}</div>
+      ${kbChips.length ? `<div class="sr-cats sr-kbs">${kbChips.map(([id, label, n]) =>
+        `<button class="sr-cat sr-kb ${this.searchKb === id ? 'active' : ''}" data-kb="${esc(id)}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>` : ''}
       <div class="sr-cats">${cats.map(([c, label, n]) =>
         `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>
-      <div class="sr-count">${results.length} ${I18n.t('resultsCount')}</div>`;
-    head.querySelectorAll('.sr-cat').forEach(b => {
+      <div class="sr-count">${results.length} ${I18n.t('docsMatched')} \u00b7 ${matchCount(results)} ${I18n.t('matchesFound')}</div>`;
+    head.querySelectorAll('.sr-cat[data-cat]').forEach(b => {
       b.onclick = () => { this.searchCat = b.dataset.cat; this.search(q); };
+    });
+    head.querySelectorAll('.sr-cat[data-kb]').forEach(b => {
+      b.onclick = () => { this.searchKb = b.dataset.kb; this.searchCat = 'all'; this.search(q); };
     });
     box.appendChild(head);
 
@@ -2226,7 +2318,7 @@ const App = {
     const item = document.createElement('div');
     item.className = 'sr-item';
     item.innerHTML = `
-      <div class="sr-top"><div class="t">${titleHtml}</div><span class="chip type t-${doc.type}">${I18n.docTypeName(doc.type)}</span>${r.articleNum ? `<span class="chip art">${esc(I18n.t('articleChip'))} ${esc(r.articleNum)}</span>` : ''}</div>
+      <div class="sr-top"><div class="t">${titleHtml}</div><span class="chip type t-${doc.type}">${I18n.docTypeName(doc.type)}</span>${r.articleNum ? `<span class="chip art">${esc(I18n.t('articleChip'))} ${esc(r.articleNum)}</span>` : ''}${r.matches ? `<span class="chip sr-hits" title="${esc(I18n.t('matchesFound'))}">${r.matches} ${esc(I18n.t('matchesFound'))}</span>` : ''}</div>
       ${r.excerptHtml ? `<div class="sr-snippet">${r.excerptHtml}</div>` : (r.snippet ? `<div class="sr-snippet">${esc(r.snippet)}</div>` : '')}
       <a class="sr-open" href="#">${I18n.t('viewDetails')} \u2190</a>
       <div class="sr-props">
@@ -2235,6 +2327,7 @@ const App = {
         <div><span>${I18n.t('docNumber')}:</span> ${esc(doc.issueTool ? doc.issueTool.number : (doc.number || '\u2014'))}</div>
         <div><span>${I18n.t('issueToolDate')}:</span> ${esc(doc.issueTool ? doc.issueTool.date : (doc.date || '\u2014'))}</div>
         <div><span>${I18n.t('legislativeStatus')}:</span> ${I18n.t('status_' + (doc.status || 'in_force'))}</div>
+        <div><span>${I18n.t('kbLabel')}:</span> ${esc(((KB.kbs.find(k => k.id === doc.kbId) || {}).name || {})[I18n.lang] || ((KB.kbs.find(k => k.id === doc.kbId) || {}).name || {}).ar || '\u2014')}</div>
       </div>`;
     const open = () => {
       document.getElementById('globalSearch').value = '';

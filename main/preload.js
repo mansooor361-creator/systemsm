@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('daaix', {
   netGetText: (url) => ipcRenderer.invoke('net:getText', url),
   importFolder: () => ipcRenderer.invoke('fs:importFolder'),
   rescanFolder: (dir, kbId) => ipcRenderer.invoke('fs:rescanFolder', dir, kbId),
+  githubSync: (opts) => ipcRenderer.invoke('kb:githubSync', opts),
+  githubForget: (repo) => ipcRenderer.invoke('kb:githubForget', repo),
   convertFolder: (opts) => ipcRenderer.invoke('fs:convertFolder', opts),
   skillImport: () => ipcRenderer.invoke('skills:import'),
   projectsSave: (name, projectMd, agentsMd) => ipcRenderer.invoke('projects:save', name, projectMd, agentsMd),

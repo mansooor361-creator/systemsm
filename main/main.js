@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Notification, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell, Menu, safeStorage } = require('electron');
+const zlib = require('zlib');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -240,7 +241,9 @@ ipcMain.handle('projects:delete', (_e, name) => {
   }
 });
 
+const SAFE_KB_ID = /^[A-Za-z0-9._-]{1,120}$/;
 ipcMain.handle('kb:saveDownloaded', (_e, kb) => {
+  if (!kb || !SAFE_KB_ID.test(String(kb.id)) || /^\.+$/.test(kb.id)) return { ok: false, error: 'bad-id' };
   const dir = path.join(app.getPath('userData'), 'kb');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${kb.id}.json`);
@@ -248,6 +251,7 @@ ipcMain.handle('kb:saveDownloaded', (_e, kb) => {
   return { ok: true, file };
 });
 ipcMain.handle('kb:deleteDownloaded', (_e, kbId) => {
+  if (!SAFE_KB_ID.test(String(kbId)) || /^\.+$/.test(kbId)) return { ok: false, error: 'bad-id' };
   const dir = path.join(app.getPath('userData'), 'kb');
   const file = path.join(dir, `${kbId}.json`);
   try { if (fs.existsSync(file)) fs.rmSync(file); return { ok: true }; }
@@ -355,6 +359,34 @@ function inferDocType(text) {
   return null;
 }
 
+/* one Markdown file -> one knowledge-base document (shared by folders and GitHub) */
+function markdownDoc(idSeed, rel, raw, modified, change) {
+  const { meta, body } = parseFrontMatter(raw);
+  const titleMatch = body.match(/^#\s+(.+)$/m);
+  const name = path.basename(rel).replace(/\.(md|markdown)$/i, '');
+  const parentName = path.basename(path.dirname(rel)) === '.' ? '' : path.basename(path.dirname(rel));
+  const title = meta.title || meta['\u0627\u0644\u0639\u0646\u0648\u0627\u0646'] || (titleMatch ? titleMatch[1].trim() : name);
+  const folders = path.dirname(rel).split(/[\\/]/).filter(x => x && x !== '.').reverse().join(' ');
+  const type = inferDocType(meta.type || meta['\u0627\u0644\u0646\u0648\u0639'] || '') || inferDocType(title) || inferDocType(folders) || 'note';
+  const issuer = meta.issuer || meta['\u0627\u0644\u062c\u0647\u0629'] || parentName || '\u2014';
+  return {
+    id: 'note-' + crypto.createHash('sha1').update(idSeed).digest('hex').slice(0, 20),
+    type,
+    title: { ar: title, en: meta.title_en || name },
+    issuer: { ar: issuer, en: issuer },
+    number: meta.number || meta['\u0627\u0644\u0631\u0642\u0645'] || '\u2014',
+    date: meta.date || meta['\u0627\u0644\u062a\u0627\u0631\u064a\u062e'] || modified || '\u2014',
+    status: /^(in_force|in_force_amended|not_in_force|suspended|repealed)$/.test(meta.status || '') ? meta.status : 'in_force',
+    version: 1,
+    summary: null, articles: [], relations: [], sources: [],
+    /* the file's last change drives the home updates of this knowledge base */
+    versionHistory: modified ? [{ version: 1, date: modified, change: change || { ar: '\u0623\u064f\u0636\u064a\u0641\u062a \u0623\u0648 \u0639\u064f\u062f\u0651\u0650\u0644\u062a \u0641\u064a \u0627\u0644\u0645\u062c\u0644\u062f', en: 'Added or changed in the folder' }, by: '' }] : [],
+    sourceRel: rel.split(path.sep).join('/'),
+    contentHash: crypto.createHash('sha1').update(raw).digest('hex'),
+    body
+  };
+}
+
 async function buildLocalKb(dir, fixedId) {
   kbProgress({ stage: 'scan', done: 0, total: 0, file: dir });
   const files = await walkFiles(dir, /\.(md|markdown)$/i);
@@ -362,29 +394,9 @@ async function buildLocalKb(dir, fixedId) {
   let done = 0;
   for (const f of files) {
     const raw = await fsp.readFile(f, 'utf8');
-    const { meta, body } = parseFrontMatter(raw);
-    const titleMatch = body.match(/^#\s+(.+)$/m);
-    const name = path.basename(f).replace(/\.(md|markdown)$/i, '');
-    const title = meta.title || meta['\u0627\u0644\u0639\u0646\u0648\u0627\u0646'] || (titleMatch ? titleMatch[1].trim() : name);
-    const folders = path.relative(dir, path.dirname(f)).split(path.sep).filter(Boolean).reverse().join(' ');
-    const type = inferDocType(meta.type || meta['\u0627\u0644\u0646\u0648\u0639'] || '') || inferDocType(title) || inferDocType(folders) || 'note';
     let modified = '';
     try { modified = (await fsp.stat(f)).mtime.toISOString().slice(0, 10); } catch {}
-    const issuer = meta.issuer || meta['\u0627\u0644\u062c\u0647\u0629'] || path.basename(path.dirname(f));
-    documents.push({
-      id: 'note-' + crypto.createHash('sha1').update(f).digest('hex').slice(0, 20),
-      type,
-      title: { ar: title, en: meta.title_en || name },
-      issuer: { ar: issuer, en: issuer },
-      number: meta.number || meta['\u0627\u0644\u0631\u0642\u0645'] || '\u2014',
-      date: meta.date || meta['\u0627\u0644\u062a\u0627\u0631\u064a\u062e'] || modified || '\u2014',
-      status: /^(in_force|in_force_amended|not_in_force|suspended|repealed)$/.test(meta.status || '') ? meta.status : 'in_force',
-      version: 1,
-      summary: null, articles: [], relations: [], sources: [],
-      /* the file's last change drives the home updates of this knowledge base */
-      versionHistory: modified ? [{ version: 1, date: modified, change: { ar: '\u0623\u064f\u0636\u064a\u0641\u062a \u0623\u0648 \u0639\u064f\u062f\u0651\u0650\u0644\u062a \u0641\u064a \u0627\u0644\u0645\u062c\u0644\u062f', en: 'Added or changed in the folder' }, by: '' }] : [],
-      body
-    });
+    documents.push(markdownDoc(f, path.relative(dir, f), raw, modified));
     done++;
     kbProgress({ stage: 'read', done, total: files.length, file: path.basename(f) });
     await new Promise(r => setImmediate(r));
@@ -398,6 +410,125 @@ async function buildLocalKb(dir, fixedId) {
   };
   return kb;
 }
+
+/* ---------- v1.6.47: a GitHub repository as a knowledge-base source ----------
+   The user pushes Markdown files to a repository; the app downloads ONE archive of the
+   latest commit, indexes it locally (search works offline) and checks for a new commit
+   with one API call. Private repositories use a token kept in the OS keychain. */
+function parseRepo(input) {
+  const s = String(input || '').trim().replace(/\.git$/i, '').replace(/\/+$/, '');
+  const m = s.match(/github\.com[/:]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i) || s.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+function githubKbId(owner, repo) {
+  return ('kb-gh-' + owner + '-' + repo).toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 100);
+}
+function githubToken(key) {
+  const enc = (store.get('githubTokens', {}) || {})[key];
+  if (!enc) return '';
+  try { return safeStorage.decryptString(Buffer.from(enc, 'base64')); } catch { return ''; }
+}
+function setGithubToken(key, token) {
+  const all = Object.assign({}, store.get('githubTokens', {}) || {});
+  if (!token) delete all[key];
+  else {
+    if (!safeStorage || !safeStorage.isEncryptionAvailable()) return false;
+    all[key] = safeStorage.encryptString(token).toString('base64');
+  }
+  store.set('githubTokens', all);
+  return true;
+}
+async function githubFetch(url, token, asBuffer) {
+  const { net } = require('electron');
+  const headers = { 'Accept': 'application/vnd.github+json', 'User-Agent': 'DaAIx-desktop', 'X-GitHub-Api-Version': '2022-11-28' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await net.fetch(url, { headers, signal: AbortSignal.timeout(180000) });
+  if (!res.ok) { const err = new Error('HTTP ' + res.status); err.status = res.status; throw err; }
+  return asBuffer ? Buffer.from(await res.arrayBuffer()) : res.json();
+}
+/* minimal reader for the ustar archive GitHub serves (long names + pax paths) */
+function untar(buf, onFile) {
+  let off = 0, longName = null, paxPath = null;
+  const str = (h, a, b) => h.subarray(a, b).toString('utf8').replace(/\0[\s\S]*$/, '');
+  while (off + 512 <= buf.length) {
+    const h = buf.subarray(off, off + 512);
+    if (h.every(b => b === 0)) break;
+    const name = str(h, 0, 100), prefix = str(h, 345, 500);
+    const size = parseInt(str(h, 124, 136).trim() || '0', 8) || 0;
+    const type = h[156] ? String.fromCharCode(h[156]) : '0';
+    const data = buf.subarray(off + 512, off + 512 + size);
+    off += 512 + Math.ceil(size / 512) * 512;
+    if (type === 'L') { longName = data.toString('utf8').replace(/\0[\s\S]*$/, ''); continue; }
+    if (type === 'x') { const m = data.toString('utf8').match(/\d+ path=([^\n]*)\n/); paxPath = m ? m[1] : null; continue; }
+    if (type === 'g') continue;
+    const full = paxPath || longName || (prefix ? prefix + '/' + name : name);
+    longName = null; paxPath = null;
+    if (type === '0') onFile(full, data);
+  }
+}
+async function syncGithubKb(opts) {
+  const p = parseRepo(opts && opts.repo);
+  if (!p) throw new Error('bad-repo');
+  const key = (p.owner + '/' + p.repo).toLowerCase();
+  if (opts.token) { if (!setGithubToken(key, String(opts.token).trim())) throw new Error('no-secure-storage'); }
+  const token = githubToken(key);
+  const api = 'https://api.github.com/repos/' + encodeURIComponent(p.owner) + '/' + encodeURIComponent(p.repo);
+  const id = githubKbId(p.owner, p.repo);
+  let prev = null;
+  try { prev = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'kb', id + '.json'), 'utf8')); } catch {}
+  kbProgress({ stage: 'scan', done: 0, total: 0, file: key });
+  let branch = String(opts.branch || (prev && prev.branch) || '').trim();
+  if (!branch) branch = (await githubFetch(api, token)).default_branch;
+  const commit = await githubFetch(api + '/commits/' + encodeURIComponent(branch), token);
+  const sha = commit.sha;
+  const commitDate = String((commit.commit && commit.commit.committer && commit.commit.committer.date) || '').slice(0, 10);
+  if (prev && prev.githubSha === sha && !opts.force) return { ok: true, unchanged: true, id };
+  const tar = zlib.gunzipSync(await githubFetch(api + '/tarball/' + sha, token, true));
+  const files = [];
+  untar(tar, (name, data) => {
+    const rel = name.split('/').slice(1).join('/');
+    if (/\.(md|markdown)$/i.test(rel) && !rel.split('/').some(seg => seg.startsWith('.'))) files.push({ rel, raw: data.toString('utf8') });
+  });
+  const prevByRel = new Map(((prev && prev.documents) || []).map(d => [d.sourceRel, d]));
+  const shortSha = sha.slice(0, 7);
+  let added = 0, changed = 0, done = 0;
+  const documents = files.map(f => {
+    const old = prevByRel.get(f.rel);
+    const hash = crypto.createHash('sha1').update(f.raw).digest('hex');
+    if (old && old.contentHash === hash) return old;
+    const doc = markdownDoc(key + '/' + f.rel, f.rel, f.raw, commitDate,
+      old ? { ar: '\u0639\u064f\u062f\u0651\u0650\u0644\u062a \u0641\u064a \u0627\u0644\u0645\u0633\u062a\u0648\u062f\u0639', en: 'Changed in the repository' }
+          : { ar: '\u0623\u064f\u0636\u064a\u0641\u062a \u0625\u0644\u0649 \u0627\u0644\u0645\u0633\u062a\u0648\u062f\u0639', en: 'Added to the repository' });
+    if (old) {
+      changed++;
+      doc.version = (old.version || 1) + 1;
+      doc.versionHistory = (old.versionHistory || []).concat([{ version: doc.version, date: commitDate, change: doc.versionHistory[0].change, by: shortSha }]);
+    } else added++;
+    done++;
+    kbProgress({ stage: 'read', done, total: files.length, file: f.rel });
+    return doc;
+  });
+  kbProgress({ stage: 'read', done: files.length, total: files.length, file: key });
+  const kb = {
+    id, source: 'github', repo: key, branch, githubSha: sha,
+    name: { ar: 'GitHub \u2014 ' + key, en: 'GitHub \u2014 ' + key },
+    icon: '\ud83d\udc19', version: shortSha, updated: commitDate,
+    documents
+  };
+  const nowRel = new Set(files.map(f => f.rel));
+  const removed = [...prevByRel.keys()].filter(r => !nowRel.has(r)).length;
+  return { ok: true, kb, count: documents.length, added, changed, removed };
+}
+
+ipcMain.handle('kb:githubSync', async (_e, opts) => {
+  try { return await syncGithubKb(opts || {}); }
+  catch (e) { return { ok: false, error: String(e.message || e), status: e.status || 0 }; }
+});
+ipcMain.handle('kb:githubForget', (_e, repo) => {
+  const p = parseRepo(repo);
+  if (p) setGithubToken((p.owner + '/' + p.repo).toLowerCase(), '');
+  return { ok: true };
+});
 
 ipcMain.handle('fs:importFolder', async () => {
   try {

@@ -373,7 +373,28 @@ const KB = {
       if (b.bm.score !== a.bm.score) return b.bm.score - a.bm.score;
       return (b.st.occ || 0) - (a.st.occ || 0);
     });
-    const hits = scored.slice(0, limit).map(({ entry, st, bm }) => {
+    /* v1.6.47: how many times the searched text appears in each document — the
+       phrase when it occurs, otherwise every occurrence of the searched words
+       (including their plural / suffixed forms) */
+    const qStemList = qTokens.map(t => this.stem(t));
+    const qStems = new Set(qStemList);
+    let totalMatches = 0;
+    scored.forEach(s => {
+      const toks = s.entry.tokens;
+      const st = s.entry.stemList || (s.entry.stemList = toks.map(t => this.stem(t)));
+      let m = 0;
+      /* the whole searched text, word after word */
+      for (let i = 0; i + qStemList.length <= st.length; i++) {
+        let k = 0;
+        while (k < qStemList.length && st[i + k] === qStemList[k]) k++;
+        if (k === qStemList.length) m++;
+      }
+      /* otherwise every place one of the searched words appears */
+      if (!m) for (const t of st) if (qStems.has(t)) m++;
+      s.matches = Math.max(1, m);
+      totalMatches += s.matches;
+    });
+    const hits = scored.slice(0, limit).map(({ entry, st, bm, matches }) => {
       const excerpt = this.makeExcerpt(entry.raw, qTokens);
       const lang = (typeof I18n !== 'undefined' && I18n.lang) || 'ar';
       const title = entry.doc.title[lang] || entry.doc.title.ar || entry.doc.title.en || '';
@@ -382,11 +403,13 @@ const KB = {
         titleHtml: this.highlightExcerpt(title, qTokens),
         excerpt, snippet: excerpt || this.snippetFor(entry.text, qTokens),
         excerptHtml: this.highlightExcerpt(excerpt, qTokens),
-        articleNum: this.findArticle(entry, qTokens)
+        articleNum: this.findArticle(entry, qTokens),
+        matches
       };
     });
     /* v1.6.43: the REAL total of matches — the result count is no longer a fixed number */
     hits.total = scored.length;
+    hits.totalMatches = totalMatches;
     return hits;
   },
 

@@ -323,9 +323,18 @@
           <p class="hint" data-i18n="kbPaneHint"></p>
           <div class="kb-add-row">
             <button id="btnKbSourceFolder" class="primary" data-i18n="srcFolder"></button>
+            <button id="btnKbSourceGithub" class="primary" data-i18n="srcGithub"></button>
             <button id="btnKbSourceCloud" class="primary" data-i18n="srcCloud"></button>
             <button id="btnKbSourcePlatform" class="primary" data-i18n="srcPlatform"></button>
             <span id="kbAddStatus" class="update-status"></span>
+          </div>
+          <!-- v1.6.47: GitHub repository as a knowledge-base source -->
+          <div id="kbGithubPanel" class="kb-platform-panel kb-github-panel hidden">
+            <p class="hint" data-i18n="githubHint"></p>
+            <input id="setGhRepo" type="text" dir="ltr" data-i18n-ph="githubRepoPh" autocomplete="off" />
+            <input id="setGhBranch" type="text" dir="ltr" data-i18n-ph="githubBranchPh" autocomplete="off" />
+            <input id="setGhToken" type="password" dir="ltr" data-i18n-ph="githubTokenPh" autocomplete="off" />
+            <button id="btnGhConnect" class="primary" data-i18n="githubConnect"></button>
           </div>
           <div id="kbCloudPanel" class="kb-cloud-panel hidden"></div>
           <div id="kbPlatformPanel" class="kb-platform-panel hidden">

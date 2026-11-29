@@ -1543,6 +1543,19 @@ function bootDom() {
     assert(total === sum, 'type counts add up to the total');
     App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
   });
+  test('v1.6.47: search covers every enabled knowledge base and counts documents and matches', () => {
+    App.setCurrentKb(null); App.searchCat = 'all'; App.searchKb = 'all';
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: 'العمل' });
+    const count = doc.querySelector('#searchResults .sr-count').textContent;
+    assert(/\d+\s*وثيقة\s*·\s*\d+\s*موضع/.test(count), 'documents and matches counted: ' + count);
+    const items = [...doc.querySelectorAll('#searchResults .sr-item')];
+    assert(items.length && items.every(i => i.querySelector('.sr-hits')), 'each result shows its match count');
+    const KBx = window.eval('KB');
+    const enabled = KBx.kbs.filter(k => App.kbIsOn(k.id)).map(k => k.id);
+    const kbsInResults = new Set(App._srFull.map(r => r.doc.kbId));
+    assert([...kbsInResults].every(id => enabled.includes(id)), 'only enabled knowledge bases');
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
   test('v1.6.45: search results page groups title matches before content matches', () => {
     App.setCurrentKb(null);
     App.setSearchMode('text');

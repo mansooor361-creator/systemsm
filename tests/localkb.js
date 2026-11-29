@@ -27,10 +27,11 @@ function grab(sig) {
 }
 const typesLine = src.match(/const LOCAL_TYPES = \[[^\]]*\];/)[0];
 const builderSrc = [typesLine, grab('function parseFrontMatter'), grab('function inferDocType'),
-  grab('async function walkFiles'), grab('async function buildLocalKb')].join('\n');
+  grab('function markdownDoc'), grab('async function walkFiles'), grab('async function buildLocalKb'),
+  grab('function parseRepo'), grab('function githubKbId'), grab('function untar')].join('\n');
 const sandbox = { fs, path, crypto, fsp: fs.promises, kbProgress: () => {}, setImmediate, Promise };
 vm.createContext(sandbox);
-vm.runInContext(builderSrc + '\nthis.buildLocalKb = buildLocalKb; this.inferDocType = inferDocType; this.parseFrontMatter = parseFrontMatter;', sandbox);
+vm.runInContext(builderSrc + '\nthis.buildLocalKb = buildLocalKb; this.inferDocType = inferDocType; this.parseFrontMatter = parseFrontMatter; this.parseRepo = parseRepo; this.githubKbId = githubKbId; this.untar = untar; this.markdownDoc = markdownDoc;', sandbox);
 
 /* renderer logic (KB + Retrieval) in a second sandbox */
 const r = { console, window: {}, document: { querySelectorAll: () => [], documentElement: {} } };
@@ -88,6 +89,47 @@ write('notes.md', 'ملاحظات بدون عنوان.\n');
     assert(res.length && res[0].doc.type === 'circular' && res[0].tier <= 2, 'title match via stem');
     const law = r.KB.search('استقالة');
     assert(law.length && !/#/.test(law[0].excerpt || ''), 'no # in excerpt');
+  });
+
+  await test('GitHub: repository addresses are parsed and become safe knowledge-base ids', () => {
+    const a = sandbox.parseRepo('https://github.com/Mansooor361-creator/laws.git');
+    assert(a && a.owner === 'Mansooor361-creator' && a.repo === 'laws', 'https url');
+    const b = sandbox.parseRepo('owner/repo');
+    assert(b && b.owner === 'owner' && b.repo === 'repo', 'owner/repo');
+    assert(sandbox.parseRepo('not a repo') === null, 'rejects junk');
+    assert(/^kb-gh-[a-z0-9-]+$/.test(sandbox.githubKbId('Own.er', 'Re_po')), 'safe id');
+  });
+
+  await test('GitHub: the downloaded archive is read (ustar, long names) and Markdown files become documents', () => {
+    const zlib = require('zlib');
+    const block = (n) => Buffer.alloc(n);
+    const header = (name, size, type) => {
+      const h = block(512);
+      h.write(name.slice(0, 100), 0, 'utf8');
+      h.write(size.toString(8).padStart(11, '0') + '\0', 124, 'ascii');
+      h.write(type, 156, 'ascii');
+      h.write('ustar\0', 257, 'ascii');
+      return h;
+    };
+    const entry = (name, text) => {
+      const data = Buffer.from(text, 'utf8');
+      const parts = [];
+      if (Buffer.byteLength(name) > 100) {
+        const ln = Buffer.from(name + '\0', 'utf8');
+        parts.push(header('././@LongLink', ln.length, 'L'), ln, block((512 - ln.length % 512) % 512));
+      }
+      parts.push(header(name, data.length, '0'), data, block((512 - data.length % 512) % 512));
+      return Buffer.concat(parts);
+    };
+    const longName = 'o-r-abc/' + 'الأنظمة/'.repeat(8) + 'نظام.md';
+    const tar = Buffer.concat([entry('o-r-abc/README.txt', 'x'), entry(longName, '# نظام العمل\n\nنص'), block(1024)]);
+    const files = [];
+    sandbox.untar(zlib.gunzipSync(zlib.gzipSync(tar)), (n, d) => files.push([n, d.toString('utf8')]));
+    assert(files.length === 2, 'two files read');
+    const md = files.find(f => f[0].endsWith('.md'));
+    assert(md && md[0] === longName, 'long name kept');
+    const docx = sandbox.markdownDoc('k/' + md[0], md[0].split('/').slice(1).join('/'), md[1], '2026-11-29');
+    assert(docx.type === 'law' && docx.title.ar === 'نظام العمل' && docx.contentHash, 'document built');
   });
 
   fs.rmSync(dir, { recursive: true, force: true });
