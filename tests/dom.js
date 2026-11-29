@@ -500,7 +500,8 @@ function bootDom() {
     assert(doc.getElementById('updatesFeed').classList.contains('hidden'), 'updates feed hidden while the results page is open');
     assert(!doc.getElementById('homeLauncher'), 'v1.6.45: no tools launcher on the home page');
     assert(doc.querySelector('#searchResults .sr-kbname'), 'searched KB name in results header');
-    assert(doc.querySelectorAll('#searchResults .sr-cat').length === 8, '8 classification chips centered');
+    /* v1.6.46: chips list «All» + only the document types found in the results */
+    assert(doc.querySelectorAll('#searchResults .sr-cat').length >= 2, 'classification chips for the types found');
     assert(doc.querySelector('#searchResults .sr-cat.active').dataset.cat === 'all', 'all chip active by default');
     assert(doc.querySelector('#searchResults .sr-count').textContent.includes('3') ||
            doc.querySelector('#searchResults .sr-count').textContent.length > 1, 'result count shown');
@@ -908,7 +909,7 @@ function bootDom() {
     const full = css.filter(r => r.selectorText === 'body.chat-expanded #docProps').pop();
     assert(tocHide && tocHide.style.display === 'none', 'expanded: TOC hidden (full window)');
     assert(centerHide && centerHide.style.display === 'none', 'expanded: center column hidden (full window)');
-    assert(full && full.style.width === '100%', 'expanded: chat column takes full width');
+    assert(full && full.style.maxWidth === 'none' && String(full.style.flex).startsWith('1'), 'expanded: chat column grows to the full width');
     doc.querySelector('#rightTabs .rtab[data-tab="rulings"]').click();
     assert(!doc.body.classList.contains('chat-expanded'), 'switching to another right tab reverts expansion');
     assert(doc.getElementById('docChatExpand').textContent === '\u2922', 'expand icon restored');
