@@ -46,6 +46,12 @@ button { cursor: pointer; }
 
 /* ---------- layout ---------- */
 #layout { display: flex; height: calc(100vh - 58px); }
+/* v1.6.46: the window-tab bar is always visible since v1.6.42; the work area now takes
+   only the height that is left, so the bottom of each page (e.g. the chat box) is no
+   longer cut off */
+body { display: flex; flex-direction: column; }
+body > #topbar, body > #tabBar { flex: none; }
+body > #layout { flex: 1; min-height: 0; height: auto; }
 
 /* ---------- narrow icon rail (replaces the wide sidebar) ---------- */
 #rail {
@@ -1224,4 +1230,41 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
 .sr-group {
   font-size: 13px; font-weight: 700; color: var(--muted);
   margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+}
+
+/* ---------- v1.6.46: long names scroll on hover ---------- */
+@keyframes daaix-mq { from { transform: translateX(0); } to { transform: translateX(var(--mq-dist, 0)); } }
+.mq-on { text-overflow: clip !important; }
+.mq-inner {
+  display: inline-block; white-space: nowrap; will-change: transform;
+  animation-name: daaix-mq; animation-timing-function: linear; animation-delay: .35s;
+  animation-iteration-count: infinite; animation-direction: alternate;
+}
+@media (prefers-reduced-motion: reduce) { .mq-inner { animation: none; } }
+
+/* ---------- v1.6.46: right column (amendments · rulings · relations · chat) ---------- */
+.right-tabs { padding: 0; gap: 0; }
+.right-tabs .rtab { flex: 1; text-align: center; padding: 10px 0; border-radius: 0; }
+.right-pane { padding: 12px 14px; }
+.right-pane .sub-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.right-pane .sub-tabs .stab { width: 100%; }
+.props-toggle { background: transparent; }
+#propsSplit + .props-toggle { margin: 6px 0; }
+.rpane-chat-head { justify-content: flex-end; padding: 0 0 6px; }
+.sr-cat-n { font-size: 11px; opacity: .75; margin-inline-start: 4px; }
+
+/* ---------- v1.6.46: the expand button turns the chat into a full-page conversation ---------- */
+body.chat-expanded #docToc,
+body.chat-expanded #tocSplit,
+body.chat-expanded #btnTocToggle,
+body.chat-expanded #docCenter,
+body.chat-expanded #propsSplit,
+body.chat-expanded #btnPropsToggle { display: none !important; }
+body.chat-expanded #docProps {
+  display: flex !important; flex: 1 1 auto;
+  width: auto !important; min-width: 0 !important; max-width: none !important;
+}
+body.chat-expanded #rpaneChat .doc-chat-log,
+body.chat-expanded #rpaneChat .chat-input-row {
+  width: 100%; max-width: 920px; margin-inline: auto; box-sizing: border-box;
 }

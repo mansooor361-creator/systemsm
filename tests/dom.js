@@ -1498,6 +1498,50 @@ function bootDom() {
     App.setCurrentKb(null);
     assert(App.currentKbId === null, 'back to all enabled KBs');
   });
+  test('v1.6.46: each heading wraps its section once — no runaway nesting', () => {
+    const KBx = window.eval('KB');
+    const withBody = KBx.index.map(e => e.doc).find(d => d.body && /^#{1,6}\s/m.test(d.body));
+    assert(withBody, 'precondition: a document with headings');
+    App.openDocument(withBody.id);
+    const body = doc.getElementById('docBody');
+    const heads = body.querySelectorAll('h1, h2, h3, h4, h5, h6').length;
+    const secs = body.querySelectorAll('.doc-sec').length;
+    assert(secs <= heads, `sections (${secs}) never exceed headings (${heads})`);
+    let depth = 0, el = body.querySelector('.doc-sec');
+    while (el) { depth++; el = el.querySelector(':scope > .doc-sec'); }
+    assert(depth <= 6, 'section depth at most 6, got ' + depth);
+  });
+  test('v1.6.46: chat expand covers the page and ignores the column width', () => {
+    const props = doc.getElementById('docProps');
+    App.settings.propsW = 300; App.applyColumnWidths();
+    doc.querySelector('#rightTabs .rtab[data-tab="chat"]').click();
+    doc.getElementById('docChatExpand').click();
+    assert(doc.body.classList.contains('chat-expanded'), 'expanded');
+    assert(props.style.width === '' && props.style.maxWidth === '', 'inline width cleared');
+    doc.getElementById('docChatExpand').click();
+    assert(!doc.body.classList.contains('chat-expanded'), 'collapsed');
+    assert(props.style.width === '300px', 'column width restored');
+    doc.querySelector('#rightTabs .rtab[data-tab="amend"]').click();
+  });
+  test('v1.6.46: long names scroll toward the hidden side of their own language', () => {
+    assert(App.textIsRtl('نظام العمل') === true, 'Arabic is RTL');
+    assert(App.textIsRtl('Labour Law نظام') === false, 'first strong letter decides');
+    assert(typeof App.startMarquee === 'function' && typeof App.stopMarquee === 'function', 'marquee helpers');
+    const el = doc.createElement('span'); el.className = 'tab-title'; el.textContent = 'x';
+    App.startMarquee(el); App.stopMarquee(el);
+    assert(el.textContent === 'x' && !el.querySelector('.mq-inner'), 'no change when nothing overflows');
+  });
+  test('v1.6.46: search type filters list only the types found, with counts', () => {
+    App.setCurrentKb(null); App.searchCat = 'all';
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: 'العمل' });
+    const chips = [...doc.querySelectorAll('#searchResults .sr-cat')];
+    assert(chips.length >= 2 && chips[0].dataset.cat === 'all', 'All first');
+    assert(chips.every(c => c.querySelector('.sr-cat-n')), 'each chip has a count');
+    const total = +chips[0].querySelector('.sr-cat-n').textContent;
+    const sum = chips.slice(1).reduce((a, c) => a + (+c.querySelector('.sr-cat-n').textContent), 0);
+    assert(total === sum, 'type counts add up to the total');
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
   test('v1.6.45: search results page groups title matches before content matches', () => {
     App.setCurrentKb(null);
     App.setSearchMode('text');

@@ -44,6 +44,9 @@ const KB = {
           normText: this.normChars(text),
           tokens,
           tokenSet: new Set(tokens),
+          /* v1.6.46: light suffix stems (plurals, attached pronouns) for word matching */
+          stemSet: new Set(tokens.map(t => this.stem(t))),
+          titleStems: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '').map(t => this.stem(t)),
           tokenFreq: freq,
           titleNorm: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '').join(' '),
           titleTokens: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || ''),
@@ -106,6 +109,19 @@ const KB = {
   stripPrefix(w) {
     w = w.replace(/^(\u0627\u0644|\u0648\u0627\u0644|\u0628\u0627\u0644|\u0641\u0627\u0644|\u0644\u0644)/, '');
     if (w.length >= 4 && w.charAt(0) === '\u0648') w = w.slice(1);
+    return w;
+  },
+
+  /* v1.6.46: light Arabic suffix stemmer (after normChars + stripPrefix). Used only to
+     decide whether a search WORD is present (الإجازات ≈ إجازة, خدمته ≈ خدمة); phrase
+     matches and BM25 scores stay on the exact words, so exact matches still rank first. */
+  STEM_SUFFIXES: ['\u062a\u0647\u0645\u0627', '\u062a\u0647\u0645', '\u062a\u0647\u0627', '\u0647\u0645\u0627', '\u062a\u0647',
+    '\u0627\u062a', '\u0627\u0646', '\u0648\u0646', '\u064a\u0646', '\u064a\u0647', '\u0647\u0627', '\u0647\u0645', '\u0643\u0645', '\u0646\u0627', '\u0647', '\u064a'],
+  stem(w) {
+    if (!w || w.length < 4 || !/[\u0600-\u06FF]/.test(w)) return w;
+    for (const suf of this.STEM_SUFFIXES) {
+      if (w.endsWith(suf) && w.length - suf.length >= 3) return w.slice(0, -suf.length);
+    }
     return w;
   },
 
@@ -240,7 +256,12 @@ const KB = {
   /* Excerpt that quotes the ACTUAL matched span: the full phrase when present,
      otherwise the densest run of query tokens, with 6 words of context each side. */
   makeExcerpt(raw, qTokens, pad = 6) {
-    const text = String(raw || '');
+    /* v1.6.46: quote readable text — Markdown markers (#, **, >, list bullets, links)
+       are removed before the excerpt is cut, so results no longer show «###» */
+    const text = String(raw || '')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*>\s?/gm, '')
+      .replace(/^\s*([-*+]|\d+[.)])\s+/gm, '').replace(/\*\*|__|`/g, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s*\n+\s*/g, ' — ');
     if (!text || !qTokens || !qTokens.length) return '';
     const re = /[\u0600-\u06FF\u0041-\u007A\u0030-\u0039\u0660-\u0669]+/g;
     const words = [];
@@ -305,12 +326,17 @@ const KB = {
       : this.tokenize((entry.doc.title && (entry.doc.title.ar || entry.doc.title.en)) || '').join(' ');
     const titlePhrase = titleNorm.includes(phrase);
     let titleWords = 0;
-    for (const q of qTokens) if (entry.titleTokens && entry.titleTokens.includes(q)) titleWords++;
+    for (const q of qTokens) {
+      if ((entry.titleTokens && entry.titleTokens.includes(q)) ||
+          (entry.titleStems && entry.titleStems.includes(this.stem(q)))) titleWords++;
+    }
     const ntext = entry.normText || entry.text || '';
     const bodyPhrase = ntext.includes(phrase);
     const occ = bodyPhrase ? ntext.split(phrase).length - 1 : 0;
     let words = 0;
-    for (const q of qTokens) if (entry.tokenSet && entry.tokenSet.has(q)) words++;
+    for (const q of qTokens) {
+      if ((entry.tokenSet && entry.tokenSet.has(q)) || (entry.stemSet && entry.stemSet.has(this.stem(q)))) words++;
+    }
     if (titlePhrase) return { tier: 1, words, occ };
     if (titleWords === qTokens.length) return { tier: 2, words, occ };
     if (bodyPhrase) return { tier: 3, words, occ };

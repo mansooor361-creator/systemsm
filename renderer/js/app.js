@@ -269,6 +269,7 @@ const App = {
     this.bindSkillsCtx();
     this.bindReaderTabs();
     this.bindLogin();
+    this.bindMarquee();
     this.renderAll();
     I18n.apply();
 
@@ -279,6 +280,60 @@ const App = {
     /* v1.6.31: watched connectors — check for new items every minute */
     this._connChecking = false;
     setInterval(() => { this.autoCheckConnectors(); }, 60000);
+  },
+
+  /* ---------- v1.6.46: long names scroll on hover ----------
+     A truncated document name (window tab, index item, search result, update card)
+     slides on hover to reveal the hidden part. Arabic names slide toward the right
+     and English names toward the left, following the direction of the name itself. */
+  MARQUEE_SEL: '.tab-title, .toc-label, .sr-item .t, .feed-title-doc',
+
+  textIsRtl(text) {
+    const m = String(text || '').match(/[A-Za-z\u00C0-\u024F]|[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
+    return !!(m && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(m[0]));
+  },
+
+  startMarquee(el) {
+    if (!el || el.dataset.mq === 'on') return;
+    const text = el.textContent;
+    const rtl = this.textIsRtl(text);
+    el.dataset.mqDir = el.style.direction || '';
+    el.style.direction = rtl ? 'rtl' : 'ltr';
+    const over = el.scrollWidth - el.clientWidth;
+    if (over <= 2) { el.style.direction = el.dataset.mqDir; return; }
+    if (!el.title) { el.title = text; el.dataset.mqTitle = '1'; }
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) return;
+    el.dataset.mq = 'on';
+    el.classList.add('mq-on');
+    const inner = document.createElement('span');
+    inner.className = 'mq-inner';
+    inner.textContent = text;
+    el.textContent = '';
+    el.appendChild(inner);
+    const dist = over + 8;
+    inner.style.setProperty('--mq-dist', (rtl ? dist : -dist) + 'px');
+    inner.style.animationDuration = Math.max(2, dist / 45).toFixed(2) + 's';
+  },
+
+  stopMarquee(el) {
+    if (!el || el.dataset.mq !== 'on') return;
+    const inner = el.querySelector(':scope > .mq-inner');
+    el.textContent = inner ? inner.textContent : el.textContent;
+    el.classList.remove('mq-on');
+    el.style.direction = el.dataset.mqDir || '';
+    delete el.dataset.mq; delete el.dataset.mqDir;
+  },
+
+  bindMarquee() {
+    document.addEventListener('mouseover', (e) => {
+      const el = e.target && e.target.closest && e.target.closest(this.MARQUEE_SEL);
+      if (el) this.startMarquee(el);
+    });
+    document.addEventListener('mouseout', (e) => {
+      const el = e.target && e.target.closest && e.target.closest(this.MARQUEE_SEL);
+      if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) this.stopMarquee(el);
+    });
   },
 
   /* ---------- v1.6.25: Obsidian-style quick switcher (Ctrl+O) ---------- */
@@ -572,24 +627,29 @@ const App = {
       }
       return 0;
     };
+    /* v1.6.46: each heading is wrapped exactly ONCE. The previous loop re-found the
+       same heading after wrapping and nested up to 500 empty sections, which pushed the
+       document text far below the first screen (and slowed long documents). */
     for (let n = 1; n <= 6; n++) {
       const parents = [container, ...container.querySelectorAll('*')];
       for (const parent of parents) {
-        let guard = 0;
-        while (guard++ < 500) {
-          const kids = [...(parent.children || [])];
-          const idx = kids.findIndex(k => k.matches && k.matches('h' + n));
-          if (idx === -1) break;
-          let j = idx + 1;
+        const kids = [...(parent.children || [])];
+        let i = 0;
+        while (i < kids.length) {
+          if (!(kids[i].matches && kids[i].matches('h' + n))) { i++; continue; }
+          let j = i + 1;
           while (j < kids.length) {
             const lvl = headLvl(kids[j]);
             if (lvl && lvl <= n) break;
             j++;
           }
-          const sec = document.createElement('div');
-          sec.className = 'doc-sec lvl-' + n;
-          kids[idx].insertAdjacentElement('afterend', sec);
-          kids.slice(idx + 1, j).forEach(k => sec.appendChild(k));
+          if (j > i + 1) {
+            const sec = document.createElement('div');
+            sec.className = 'doc-sec lvl-' + n;
+            kids[i].insertAdjacentElement('afterend', sec);
+            kids.slice(i + 1, j).forEach(k => sec.appendChild(k));
+          }
+          i = j;
         }
       }
     }
@@ -1103,6 +1163,11 @@ const App = {
   bindViews() {
     document.getElementById('docChatExpand').onclick = () => {
       const expanded = document.body.classList.toggle('chat-expanded');
+      /* v1.6.46: the right column carries an inline width (resizable column); the
+         expanded chat must ignore it to cover the whole document page */
+      const props = document.getElementById('docProps');
+      if (expanded && props) { props.style.width = ''; props.style.minWidth = ''; props.style.maxWidth = ''; }
+      if (!expanded) this.applyColumnWidths();
       document.getElementById('docChatExpand').textContent = expanded ? '\u2923' : '\u2922';
     };
     document.getElementById('btnFeedView').onclick = () => this.toggleFeedView();
@@ -2081,14 +2146,18 @@ const App = {
 
     const head = document.createElement('div');
     head.className = 'sr-head';
-    const cats = [['all', 'catAll'], ['law', 'type_law_pl'], ['regulation', 'type_regulation_pl'],
-      ['decision', 'type_decision_pl'], ['agreement', 'type_agreement_pl'],
-      ['ruling', 'type_ruling_pl'], ['principle', 'type_principle_pl'], ['circular', 'type_circular_pl']];
+    /* v1.6.46: type filters list only the types found for this search, with counts —
+       imported Markdown documents (type note) included — instead of 7 fixed chips */
+    const order = ['law', 'regulation', 'decision', 'agreement', 'ruling', 'principle', 'circular', 'note'];
+    const counts = {};
+    all.forEach(r => { const t = r.doc.type || 'note'; counts[t] = (counts[t] || 0) + 1; });
+    const cats = [['all', I18n.t('catAll'), all.length]]
+      .concat(order.filter(t => counts[t]).map(t => [t, I18n.docTypeNamePl(t), counts[t]]));
     head.innerHTML = `
       <div class="sr-query">${esc(I18n.t('searchLabel'))}: «${esc(query)}»</div>
       <div class="sr-kbname">\ud83d\udcda ${esc(kbName)}</div>
-      <div class="sr-cats">${cats.map(([c, key]) =>
-        `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${I18n.t(key)}</button>`).join('')}</div>
+      <div class="sr-cats">${cats.map(([c, label, n]) =>
+        `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>
       <div class="sr-count">${results.length} ${I18n.t('resultsCount')}</div>`;
     head.querySelectorAll('.sr-cat').forEach(b => {
       b.onclick = () => { this.searchCat = b.dataset.cat; this.search(q); };
@@ -2096,7 +2165,12 @@ const App = {
     box.appendChild(head);
 
     if (!results.length) {
-      box.innerHTML += `<p class="hint" style="text-align:center;padding:20px">${I18n.t('noResults')}</p>`;
+      /* v1.6.46: append (not innerHTML +=) so the filter chips keep their click handlers */
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.style.cssText = 'text-align:center;padding:20px';
+      p.textContent = I18n.t('noResults');
+      box.appendChild(p);
       return;
     }
     this.renderSearchChunk(box, 0);
@@ -2190,7 +2264,7 @@ const App = {
         ['amend', 'rulings', 'relations', 'chat'].forEach(t =>
           document.getElementById('rpane' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== btn.dataset.tab));
         if (btn.dataset.tab !== 'chat' && document.body.classList.contains('chat-expanded')) {
-          document.body.classList.remove('chat-expanded');
+          document.body.classList.remove('chat-expanded'); this.applyColumnWidths();
           const ex = document.getElementById('docChatExpand');
           if (ex) ex.textContent = '\u2922';
         }
@@ -2398,10 +2472,19 @@ const App = {
       const n = c.querySelector('.anum');
       return n && n.textContent.trim().startsWith(target);
     }) || cards.find(c => (c.textContent || '').includes(target));
-    if (card) {
-      card.classList.add('article-flash');
-      card.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      setTimeout(() => card.classList.remove('article-flash'), 1600);
+    /* v1.6.46: Markdown documents have no article cards — a citation points to the
+       heading of its section (e.g. «المادة الخامسة والثمانون») */
+    const norm = (x) => KB.tokenize(x).join(' ');
+    const heading = card ? null : [...bodyEl.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+      .find(h => norm(h.textContent) === norm(target)) ||
+      (card ? null : [...bodyEl.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(h => norm(h.textContent).startsWith(norm(target))));
+    const el = card || heading;
+    if (el) {
+      let p = el.parentElement;
+      while (p && p !== bodyEl) { if (p.tagName === 'DETAILS') p.open = true; p = p.parentElement; }
+      el.classList.add('article-flash');
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      setTimeout(() => el.classList.remove('article-flash'), 1600);
     }
   },
 
@@ -2525,7 +2608,7 @@ const App = {
     this.editing = false;
     const editBtn = document.getElementById('btnEditDoc');
     if (editBtn) { editBtn.textContent = '\u2298'; editBtn.title = I18n.t('editLockTitle'); }
-    document.body.classList.remove('chat-expanded');
+    document.body.classList.remove('chat-expanded'); this.applyColumnWidths();
     const ex = document.getElementById('docChatExpand');
     if (ex) ex.textContent = '\u2922';
     this.docChatScope = [];
@@ -2615,6 +2698,9 @@ const App = {
     }
     if (doc.body) bodyEl.appendChild(renderMarkdown(doc.body));
     this.wrapReadingSections(bodyEl);
+    /* v1.6.46: the text follows the document's own language — an Arabic document reads
+       right-to-left even in the English interface, and an English one left-to-right */
+    bodyEl.dir = this.textIsRtl(doc.body || (doc.title && (doc.title.ar || doc.title.en)) || '') ? 'rtl' : 'ltr';
   },
 
   renderOriginal(doc) {

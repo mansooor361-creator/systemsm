@@ -21,7 +21,9 @@ jobs:
         run: npm ci
 
       - name: Run logic tests
-        run: node tests/run.js
+        run: |
+          node tests/run.js
+          node tests/localkb.js
 
       - name: Build Windows installer
         run: npx electron-builder --win --publish never
