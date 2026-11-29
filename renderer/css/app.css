@@ -1296,3 +1296,96 @@ body.chat-expanded #rpaneChat .chat-input-row {
 .delib-row, .delib-rounds { display: flex; align-items: center; gap: 10px; }
 .delib-row .sr-main, .delib-rounds .sr-main { flex: 1; min-width: 0; }
 .delib-row .sr-name { white-space: normal; line-height: 1.3; }
+
+/* ---------- v1.6.49: AI DaAIx — Copilot-style page specialised for laws & contracts ---------- */
+.ai-shell { gap: 0; padding: 0 !important; }
+.agent-topbar.ai-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;
+  margin: 0; padding: 10px 20px; border: 0; border-bottom: 1px solid var(--border);
+  border-radius: 0; background: var(--bg2);
+}
+.ai-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; white-space: nowrap; }
+.ai-brand-mark { color: var(--accent); font-size: 17px; }
+.ai-proj { display: flex; align-items: center; gap: 4px; margin-inline-start: 14px; padding-inline-start: 14px; border-inline-start: 1px solid var(--border); }
+.ai-pill-label { font-size: 12px; color: var(--muted); margin-inline-end: 4px; }
+.ai-head-spacer, .ai-bar-spacer { flex: 1; }
+.ai-icon-btn {
+  width: 28px; height: 28px; border-radius: 7px; border: 1px solid transparent; background: none;
+  color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; justify-content: center;
+}
+.ai-icon-btn:hover:not(:disabled) { border-color: var(--border); color: var(--text); background: var(--bg3); }
+.ai-icon-btn:disabled { opacity: .35; cursor: default; }
+.ai-newchat {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg3); white-space: nowrap;
+}
+.ai-newchat:hover { border-color: var(--accent); }
+.ai-pill, .agent-topbar select.ai-pill {
+  appearance: none; -webkit-appearance: none;
+  padding: 5px 12px; font-size: 12.5px; line-height: 1.3; max-width: 220px; width: auto; field-sizing: content;
+  background: var(--bg3); border: 1px solid var(--border); border-radius: 999px; outline: none; cursor: pointer;
+  text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+}
+.ai-pill:hover, .ai-pill:focus { border-color: var(--accent); }
+.ai-pill:disabled { opacity: .55; cursor: default; }
+
+.ai-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.ai-body .agent-log { flex: 1; overflow: visible; min-height: 0; padding: 18px 20px; }
+.ai-welcome { width: 100%; max-width: 880px; margin: 0 auto; padding: 36px 20px 18px; }
+.ai-welcome-title { font-size: 24px; font-weight: 800; text-align: center; }
+.ai-welcome-sub { margin: 8px auto 26px; max-width: 640px; text-align: center; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.ai-skill-group { margin-bottom: 18px; }
+.ai-skill-cat { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .2px; margin: 0 2px 8px; }
+.ai-skill-cat .mono { color: var(--accent); }
+.ai-skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+.ai-skill-card {
+  display: flex; align-items: flex-start; gap: 10px; text-align: start;
+  padding: 10px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+  transition: border-color .12s, background .12s;
+}
+.ai-skill-card:hover { border-color: var(--accent); }
+.ai-skill-card.active { border-color: var(--accent); background: var(--bg3); }
+.ai-skill-card.special { border-style: dashed; }
+.ai-skill-icon {
+  flex: none; width: 28px; height: 28px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg3); color: var(--accent); font-size: 14px;
+}
+.ai-skill-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ai-skill-name { font-weight: 700; font-size: 13.5px; }
+.ai-skill-desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+.ai-dock { flex: none; padding: 10px 20px 12px; border-top: 1px solid var(--border); background: var(--bg); }
+.ai-composer {
+  max-width: 880px; margin: 0 auto; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: 14px; padding: 8px 10px 6px;
+  transition: border-color .12s;
+}
+.ai-composer:focus-within { border-color: var(--accent); }
+.ai-composer .agent-ctx { margin: 0; }
+.ai-composer .ctx-chips:empty { display: none; }
+.ai-composer textarea#agentInput {
+  width: 100%; border: 0; outline: none; resize: none; background: transparent;
+  padding: 6px 4px; font-size: 15px; line-height: 1.6; min-height: 54px; max-height: 220px;
+}
+.ai-bar.chat-input-row {
+  display: flex; align-items: center; gap: 6px; padding: 4px 0 0; margin: 0; border: 0; background: none;
+}
+.ai-tool {
+  width: 30px; height: 30px; border-radius: 8px; border: 1px solid transparent; background: none;
+  color: var(--muted); font-size: 15px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.ai-tool:hover { color: var(--text); background: var(--bg3); border-color: var(--border); }
+.ai-bar .chat-plus-btn { position: static; }
+.ai-send { width: 34px; height: 34px; border-radius: 50%; padding: 0; font-size: 16px; margin-inline-start: 4px; }
+.ai-foot { max-width: 880px; margin: 6px auto 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.ai-foot .usage-meter { margin: 0; font-size: 11px; }
+.ai-disclaimer { font-size: 11px; color: var(--muted); }
+.ai-composer .ctx-popup { bottom: calc(100% + 6px); }
+
+/* v1.6.49: skills in settings, grouped by category */
+.skill-cat-head { font-size: 12px; font-weight: 700; color: var(--muted); margin: 14px 2px 6px; }
+.skill-cat-head .mono { color: var(--accent); }
+#skillList .cmd-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+#skillList .cmd-main { flex: 1 1 calc(100% - 44px); min-width: 0; }
+#skillList .cmd-item > button { padding: 3px 10px; font-size: 12px; }
+#skillList .cmd-run { margin-inline-start: 34px; }

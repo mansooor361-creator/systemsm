@@ -1736,14 +1736,27 @@ const App = {
     const skillList = document.getElementById('skillList');
     skillList.innerHTML = '';
     const hiddenBuiltins = this.settings.hiddenBuiltinSkills || [];
-    Agents.skills().filter(sk => !hiddenBuiltins.includes(sk.id)).forEach(sk => {
-      const label = sk.label.en;
-      const desc = sk.desc.en || sk.desc.ar;
-      const prompt = sk.prompt.en || sk.prompt.ar;
+    /* v1.6.49: legal skills grouped by category, labels in the interface language */
+    const lang = I18n.lang === 'en' ? 'en' : 'ar';
+    const cats = typeof SKILL_CATEGORIES !== 'undefined' ? SKILL_CATEGORIES : [{ id: undefined, icon: '', label: { ar: '', en: '' } }];
+    cats.forEach(cat => {
+      const list = Agents.skills().filter(sk => !hiddenBuiltins.includes(sk.id) && (cat.id === undefined || sk.cat === cat.id));
+      if (!list.length) return;
+      if (cat.id) {
+        const h = document.createElement('div');
+        h.className = 'skill-cat-head';
+        h.innerHTML = `<span class="mono">${cat.icon}</span> ${esc(cat.label[lang])}`;
+        skillList.appendChild(h);
+      }
+      list.forEach(sk => {
+      const label = sk.label[lang] || sk.label.en;
+      const desc = (sk.desc && (sk.desc[lang] || sk.desc.en)) || '';
+      const prompt = typeof skillInstructions === 'function' ? skillInstructions(sk, lang) : (sk.prompt.en || sk.prompt.ar);
       const row = document.createElement('div');
       row.className = 'cmd-item';
+      row.dataset.skill = sk.id;
       row.innerHTML = `
-        <span class="cmd-icon">${sk.icon}</span>
+        <span class="cmd-icon mono">${esc(sk.icon)}</span>
         <div class="cmd-main">
           <div class="cmd-name">@ ${esc(label)}</div>
           <div class="cmd-desc">${esc(desc)}</div>
@@ -1753,13 +1766,14 @@ const App = {
         <button class="ghost-btn skill-hide" title="${esc(I18n.t('hideSkill'))}">\u2715</button>`;
       row.querySelector('.cmd-run').onclick = () => {
         Agents.open(sk.agent);
-        document.getElementById('agentInput').value = '@' + sk.label.en + ' ' + prompt;
-        document.getElementById('agentInput').focus();
+        const full = Agents.skillById(sk.id);
+        if (full) Agents.pickSkill(full);
       };
+      if (sk.special) row.querySelector('.skill-edit').classList.add('hidden');
       row.querySelector('.skill-edit').onclick = () => {
         this._editingSkillId = null;
         this.fillSkillBuilder({
-          name: sk.label.en,
+          name: label,
           agent: sk.agent,
           model: '',
           description: desc,
@@ -1773,6 +1787,7 @@ const App = {
         this.renderAiSettings();
       };
       skillList.appendChild(row);
+      });
     });
 
     /* v1.6.31: OCR engine lives with the agents — settings here, not inside the tool body */

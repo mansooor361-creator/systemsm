@@ -1158,12 +1158,13 @@ function bootDom() {
   test('v1.6.23: hiding a builtin skill removes it from list and @ trigger', async () => {
     App.settings.hiddenBuiltinSkills = ['memo'];
     App.renderAiSettings();
+    const total = Agents.skills().length;
     const rows = doc.querySelectorAll('#skillList .cmd-item');
-    assert(rows.length === 2, 'hidden skill removed from settings list');
+    assert(rows.length === total - 1, 'hidden skill removed from settings list');
     assert(!Agents.allSkills().some(sk => sk.id === 'memo'), 'hidden skill removed from @ trigger');
     App.settings.hiddenBuiltinSkills = [];
     App.renderAiSettings();
-    assert(doc.querySelectorAll('#skillList .cmd-item').length === 3, 'restored');
+    assert(doc.querySelectorAll('#skillList .cmd-item').length === total, 'restored');
   });
   test('v1.6.23: custom skill rows have edit button; edit loads builder and saves in place', async () => {
     App.settings.customSkills = [{ id: 'skill-t1', name: 'TestSkill', agent: 'research', model: '', description: 'd', instructions: 'i', automation: '' }];
@@ -2073,6 +2074,55 @@ function bootDom() {
     assert(nsh.includes('ARPCache'), 'ARPCache delete present in the NSIS include');
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf-8'));
     assert(pkg.build.nsis.include === 'build/installer-include.nsh', 'nsis include configured in package.json');
+  });
+
+  console.log('\n— v1.6.49: AI DaAIx page + legal skills —');
+  test('v1.6.49: the AI DaAIx page shows legal skills by category until the first message', () => {
+    Agents.logs = {}; Agents.context = [];
+    Agents.open('consultant');
+    const w = doc.getElementById('aiWelcome');
+    assert(w && !w.classList.contains('hidden'), 'welcome visible on an empty chat');
+    const cats = [...w.querySelectorAll('.ai-skill-group')].map(g => g.dataset.cat);
+    ['analysis', 'regs', 'contracts', 'drafting', 'compliance'].forEach(c => assert(cats.includes(c), 'category ' + c));
+    assert(w.querySelector('.ai-skill-card[data-skill=reg-redraft]') && w.querySelector('.ai-skill-card[data-skill=contract-review]'), 'redrafting and contract review cards');
+    ['agentModeSelect', 'agentScopeSelect', 'agentProviderSelect', 'btnAiNewChat'].forEach(id => assert(doc.getElementById(id), id + ' present'));
+  });
+  test('v1.6.49: a skill card becomes a chip in the composer and the hint says what to attach', () => {
+    Agents.open('consultant');
+    doc.querySelector('.ai-skill-card[data-skill=alignment]').click();
+    const chip = Agents.context.find(c => c.type === 'skill');
+    assert(chip && chip.id === 'alignment', 'skill chip added');
+    assert(Agents.current === 'governance', 'routed to the governance agent');
+    assert(doc.getElementById('agentInput').placeholder.length > 5, 'hint shown');
+    doc.querySelector('.ai-skill-card[data-skill=deliberate]').click();
+    assert(/^\/(مداولة|deliberate) $/.test(doc.getElementById('agentInput').value), 'deliberation card fills the command');
+    assert(!Agents.context.some(c => c.type === 'skill'), 'only one skill at a time');
+    Agents.context = [];
+  });
+  test('v1.6.49: regulation skills carry the legislative drafting rules', () => {
+    const sk = Agents.skillById('bylaw');
+    assert(sk && /المادة|Article/.test(sk.instructions) && /(يجب|shall)/.test(sk.instructions), 'drafting rules appended');
+    assert(!/قواعد الصياغة التشريعية|Legislative drafting rules/.test(Agents.skillById('memo').instructions), 'not added to other categories');
+  });
+  test('v1.6.49: the jurisdiction picker narrows the search to one knowledge base', () => {
+    Agents.context = [];
+    const kb = KB.kbs[0];
+    Agents.scopeKbId = kb.id;
+    const ids = Agents.contextScopeIds();
+    assert(ids && ids.size > 0 && [...ids].every(id => KB.index.some(e => e.doc.id === id && e.kbId === kb.id)), 'only that base');
+    Agents.scopeKbId = null;
+    assert(Agents.contextScopeIds() === null, 'no scope = everything');
+    Agents.context = [{ type: 'skill', id: 'memo' }];
+    assert(Agents.contextScopeIds() === null, 'a skill chip alone does not empty the search');
+    Agents.context = [];
+  });
+  test('v1.6.49: the welcome hides after the first message and comes back with a new chat', async () => {
+    Agents.open('consultant');
+    doc.getElementById('agentInput').value = 'نظام العمل';
+    await Agents.send();
+    assert(doc.getElementById('aiWelcome').classList.contains('hidden'), 'welcome hidden');
+    doc.getElementById('btnAiNewChat').click();
+    assert(!doc.getElementById('aiWelcome').classList.contains('hidden'), 'welcome back');
   });
 
   console.log('\n— v1.6.48: AI gateway + agent deliberation —');
