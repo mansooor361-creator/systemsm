@@ -141,6 +141,23 @@ function fakeFetch(reply, status = 200) {
     assert(d.id === 'claude' && d.fallback === true, 'fallback to active');
   });
 
+  console.log('translator');
+  const T = require('../renderer/js/translate.js').Translator;
+  await test('document source keeps one title, articles as headings, and the body', () => {
+    const md = T.sourceMarkdown({ title: { ar: 'نظام العمل' }, summary: { ar: 'ملخص' }, articles: [{ num: 'المادة (1)', title: { ar: 'تعريفات' }, text: 'نص المادة' }], body: '# نظام العمل\n\nنص' });
+    assert((md.match(/^# نظام العمل$/gm) || []).length === 1, 'title once');
+    assert(md.includes('### المادة (1) — تعريفات') && md.includes('نص المادة') && md.includes('ملخص'), 'articles and summary');
+  });
+  await test('chunks stay under the limit and keep every character', () => {
+    const src = Array.from({ length: 40 }, (_, i) => 'فقرة ' + i + ' ' + 'كلمة '.repeat(60)).join('\n\n');
+    const parts = T.chunks(src, 1500);
+    assert(parts.length > 1 && parts.every(p => p.length <= 1500), 'limit');
+    assert(parts.join('').replace(/\s/g, '') === src.replace(/\s/g, ''), 'nothing lost');
+  });
+  await test('the cache key changes when the Arabic text changes', () => {
+    assert(T.hash('أ') !== T.hash('ب') && T.hash('نص') === T.hash('نص'));
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

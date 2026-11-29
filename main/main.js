@@ -141,6 +141,29 @@ ipcMain.handle('llm:clearKey', (_e, providerId) => {
 });
 ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
 
+/* v1.6.51: English translations of documents, one JSON file per document under
+   userData/translations (file name = hash of the document id). */
+const trDir = () => path.join(app.getPath('userData'), 'translations');
+const trFile = (docId) => path.join(trDir(), crypto.createHash('sha1').update(String(docId)).digest('hex') + '.json');
+ipcMain.handle('tr:get', (_e, docId) => {
+  if (!docId || typeof docId !== 'string') return null;
+  try { return JSON.parse(fs.readFileSync(trFile(docId), 'utf8')); } catch { return null; }
+});
+ipcMain.handle('tr:save', (_e, docId, data) => {
+  if (!docId || typeof docId !== 'string' || !data || typeof data.md !== 'string' || data.md.length > 5e6) return false;
+  try {
+    fs.mkdirSync(trDir(), { recursive: true });
+    const keep = { docId, md: data.md, hash: String(data.hash || ''), provider: String(data.provider || ''), model: String(data.model || ''), at: new Date().toISOString() };
+    fs.writeFileSync(trFile(docId), JSON.stringify(keep));
+    return true;
+  } catch { return false; }
+});
+ipcMain.handle('tr:delete', (_e, docId) => {
+  if (!docId || typeof docId !== 'string') return false;
+  try { fs.unlinkSync(trFile(docId)); } catch { /* not there */ }
+  return true;
+});
+
 ipcMain.handle('fs:readLocalFile', async (_e, filterName, extensions) => {
   const win = BrowserWindow.getFocusedWindow() || mainWindow;
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {

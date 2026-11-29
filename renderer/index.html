@@ -62,6 +62,7 @@
             <button class="ctab active" data-tab="props" data-i18n="tabProps"></button>
             <button class="ctab" data-tab="original" data-i18n="tabOriginal"></button>
             <button class="ctab" data-tab="pub" data-i18n="tabPublication"></button>
+            <button id="btnTranslateDoc" class="ctab-tr" data-i18n-title="trBtnTitle"><span class="mono">⇄</span> <span id="trBtnLabel" data-i18n="trBtn"></span></button>
             <button id="btnEditDoc" class="ctab-edit mono" title="">⊘</button>
           </div>
           <div id="editBanner" class="edit-banner hidden">
@@ -72,6 +73,7 @@
             </div>
           </div>
           <div id="paneProps" class="center-pane">
+            <div id="trBanner" class="tr-banner hidden"></div>
             <div id="docPaper" class="doc-paper">
               <div id="docHeader"></div>
               <div id="docBody"></div>
@@ -385,6 +387,9 @@
               <div class="wide sep" data-i18n="delibTitle"></div>
               <p class="hint" data-i18n="delibHint"></p>
               <div id="delibSettings" class="settings-rows"></div>
+              <div class="wide sep" data-i18n="trTitle"></div>
+              <p class="hint" data-i18n="trHint"></p>
+              <div id="trSettings" class="tr-settings"></div>
               <details class="set-adv">
               <summary data-i18n="llmApi"></summary>
               <div class="settings-grid">
@@ -497,6 +502,7 @@
   <script src="js/retrieval.js"></script>
   <script src="js/calculators.js"></script>
   <script src="js/skills.js"></script>
+  <script src="js/translate.js"></script>
   <script src="js/agents.js"></script>
   <script src="js/deliberation.js"></script>
   <script src="js/tools.js"></script>

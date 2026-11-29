@@ -1233,6 +1233,10 @@ const App = {
     if (this.currentDocId) this.openDocument(this.currentDocId);
     if (Tools.active) Tools.render(Tools.active);
     if (Agents.current) { Agents.renderMenu(); Agents.render(); }
+    /* v1.6.51: every settings list follows the new language at once */
+    if (document.getElementById('providerList')) this.renderAiSettings();
+    this.renderKbSettings();
+    this.renderToolSettings();
   },
 
   bindViews() {
@@ -1251,6 +1255,8 @@ const App = {
     document.getElementById('btnDeleteNote').onclick = () => Notes.remove();
 
     document.getElementById('btnEditDoc').onclick = () => this.toggleEdit();
+    const trBtn = document.getElementById('btnTranslateDoc');
+    if (trBtn) trBtn.onclick = () => this.toggleTranslation();
     document.getElementById('btnTocCollapse').onclick = () => {
       this.tocCollapsed = !this.tocCollapsed;
       const b = document.getElementById('btnTocCollapse');
@@ -1407,6 +1413,7 @@ const App = {
         connectors: this.readConnectors(),
         providers: this.readProviders(),
         deliberation: this.readDelibSettings(),
+        translator: this.readTranslatorSettings(),
         activeProvider: (document.querySelector('input[name=activeProvider]:checked') || {}).value || ''
       };
       this.settings = await window.daaix.settingsSet(patch);
@@ -1742,6 +1749,7 @@ const App = {
   renderAiSettings() {
     this.renderProviderList();
     this.renderDelibSettings();
+    this.renderTranslatorSettings();
     const agentList = document.getElementById('agentSettingsList');
     if (agentList) {
       agentList.innerHTML = '';
@@ -2835,7 +2843,7 @@ const App = {
         ${infoRow(I18n.t('issueToolNo'), doc.issueTool ? doc.issueTool.number : doc.number)}
         ${infoRow(I18n.t('legislativeStatus'), I18n.t('status_' + (doc.status || 'in_force')))}
         ${infoRow(I18n.t('issueTool'), doc.issueTool ? (doc.issueTool.tool || doc.issueTool.ar || doc.issueTool) : (doc.issuer ? (doc.issuer[I18n.lang] || doc.issuer.ar || doc.issuer.en) : '—'))}
-        ${infoRow(I18n.t('issueToolDate'), doc.issueTool ? doc.issueTool.date : doc.date)}
+        ${infoRow(I18n.t('issueToolDate'), this.fmtDate(doc.issueTool ? doc.issueTool.date : doc.date))}
       </div>`;
 
     const paper = document.getElementById('docPaper');
@@ -2866,6 +2874,164 @@ const App = {
     this.buildToc();
     this.updateDocStats();
     document.getElementById('editBanner').classList.add('hidden');
+    this.resetTranslationUi(id);
+  },
+
+  /* v1.6.51: Hijri suffix follows the interface language (هـ in Arabic, AH in English) */
+  fmtDate(v) {
+    if (!v || I18n.lang !== 'en') return v;
+    return String(v).replace(/\s*\u0647\u0640/g, ' AH').replace(/(\d)\s*\u0645(?![\u0600-\u06FF])/g, '$1 AD');
+  },
+
+  /* ---------- v1.6.51: document translation to English ---------- */
+  resetTranslationUi(docId) {
+    this.trShowing = false;
+    if (this.trBusy) this.trStop = true;
+    const banner = document.getElementById('trBanner');
+    if (banner) { banner.classList.add('hidden'); banner.innerHTML = ''; }
+    const btn = document.getElementById('btnTranslateDoc');
+    if (!btn) return;
+    btn.classList.remove('busy', 'has-tr', 'showing');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtn');
+    if (window.daaix.trGet && docId) {
+      window.daaix.trGet(docId).then(rec => {
+        if (this.currentDocId !== docId) return;
+        const doc = KB.get(docId);
+        if (rec && doc && rec.hash === Translator.hash(Translator.sourceMarkdown(doc))) {
+          btn.classList.add('has-tr');
+          /* in the English interface a saved translation opens by itself */
+          if (I18n.lang === 'en' && !this.editing && !localStorage.getItem('daaix-edit-' + docId)) this.showTranslation(doc, rec);
+        }
+      });
+    }
+  },
+
+  async toggleTranslation() {
+    const id = this.currentDocId;
+    const doc = id && KB.get(id);
+    if (!doc) return;
+    if (this.trBusy) { this.trStop = true; return; }
+    if (this.editing) { this.toast(I18n.t('trEditing')); return; }
+    if (this.trShowing) { this.showOriginalText(doc); return; }
+    const hash = Translator.hash(Translator.sourceMarkdown(doc));
+    const cached = window.daaix.trGet ? await window.daaix.trGet(id) : null;
+    if (cached && cached.hash === hash) { this.showTranslation(doc, cached); return; }
+    await this.runTranslation(doc);
+  },
+
+  async runTranslation(doc) {
+    const btn = document.getElementById('btnTranslateDoc');
+    const banner = document.getElementById('trBanner');
+    if (!Translator.target(Translator.config())) {
+      banner.classList.remove('hidden');
+      banner.innerHTML = `<span class="tr-msg warn">${esc(I18n.t('trNoProvider'))}</span>`;
+      return;
+    }
+    this.trBusy = true;
+    this.trStop = false;
+    btn.classList.add('busy');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtnStop');
+    banner.classList.remove('hidden');
+    const docId = doc.id;
+    const progress = (i, n) => {
+      if (this.currentDocId !== docId) return;
+      const pct = n ? Math.round((i / n) * 100) : 0;
+      banner.innerHTML = `<span class="tr-msg">${esc(I18n.t('trWorking'))} ${Math.min(i + 1, n)} ${esc(I18n.t('trOf'))} ${n}</span><span class="tr-bar"><span style="width:${pct}%"></span></span>`;
+    };
+    try {
+      const rec = await Translator.translate(doc, progress, () => this.trStop || this.currentDocId !== docId);
+      if (window.daaix.trSave) await window.daaix.trSave(docId, rec);
+      rec.at = new Date().toISOString();
+      this.trBusy = false;
+      btn.classList.remove('busy');
+      if (this.currentDocId === docId) { btn.classList.add('has-tr'); this.showTranslation(doc, rec); }
+    } catch (e) {
+      this.trBusy = false;
+      btn.classList.remove('busy');
+      if (this.currentDocId !== docId) return;
+      document.getElementById('trBtnLabel').textContent = I18n.t('trBtn');
+      const msg = e.code === 'stopped' ? I18n.t('trStopped') : e.code === 'no-provider' ? I18n.t('trNoProvider')
+        : I18n.t('trFailed') + (e.info && e.info.status ? ' (HTTP ' + e.info.status + ')' : e.message ? ' (' + e.message + ')' : '');
+      banner.innerHTML = `<span class="tr-msg warn">${esc(msg)}</span>`;
+    }
+  },
+
+  showTranslation(doc, rec) {
+    const bodyEl = document.getElementById('docBody');
+    bodyEl.innerHTML = '';
+    bodyEl.appendChild(renderMarkdown(rec.md));
+    this.wrapReadingSections(bodyEl);
+    bodyEl.dir = 'ltr';
+    bodyEl.classList.add('is-translation');
+    const h1 = document.querySelector('#docHeader h1');
+    const m = /^#\s+(.+)$/m.exec(rec.md);
+    if (h1 && m) { if (!h1.dataset.orig) h1.dataset.orig = h1.textContent; h1.textContent = m[1].trim(); h1.dir = 'ltr'; }
+    this.trShowing = true;
+    const btn = document.getElementById('btnTranslateDoc');
+    btn.classList.add('showing');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtnOriginal');
+    const banner = document.getElementById('trBanner');
+    const when = rec.at ? String(rec.at).slice(0, 10) : '';
+    const prov = (window.daaixSettings.providers || []).find(p => p.id === rec.provider);
+    const provName = prov ? (prov.name[I18n.lang] || prov.name.en || prov.id) : (rec.provider || '');
+    banner.classList.remove('hidden');
+    banner.innerHTML = `<span class="tr-msg"><b>EN</b> ${esc(I18n.t('trDoneNote'))} <span class="tr-meta">${esc([provName, rec.model, when].filter(Boolean).join(' \u00b7 '))}</span></span>
+      <span class="tr-actions"><button class="ghost-btn" id="trBtnOrig">${esc(I18n.t('trShowOriginal'))}</button><button class="ghost-btn" id="trBtnRedo">${esc(I18n.t('trRetranslate'))}</button></span>`;
+    document.getElementById('trBtnOrig').onclick = () => this.showOriginalText(doc);
+    document.getElementById('trBtnRedo').onclick = () => this.runTranslation(doc);
+    this.buildToc();
+    this.updateDocStats();
+  },
+
+  showOriginalText(doc) {
+    const bodyEl = document.getElementById('docBody');
+    bodyEl.innerHTML = '';
+    bodyEl.classList.remove('is-translation');
+    const overlay = localStorage.getItem('daaix-edit-' + doc.id);
+    if (overlay) bodyEl.innerHTML = overlay;
+    else this.fillDocContent(bodyEl, doc);
+    this.trShowing = false;
+    const h1 = document.querySelector('#docHeader h1');
+    if (h1 && h1.dataset.orig) { h1.textContent = h1.dataset.orig; delete h1.dataset.orig; h1.removeAttribute('dir'); }
+    const btn = document.getElementById('btnTranslateDoc');
+    btn.classList.remove('showing');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtn');
+    const banner = document.getElementById('trBanner');
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    this.buildToc();
+    this.updateDocStats();
+  },
+
+  /* v1.6.51: translator settings (Settings → Agents) */
+  renderTranslatorSettings() {
+    const box = document.getElementById('trSettings');
+    if (!box || typeof Translator === 'undefined') return;
+    const cfg = Object.assign({ agent: 'consultant', provider: '', model: '', instructions: '' }, this.settings.translator || {});
+    const lang = I18n.lang === 'en' ? 'en' : 'ar';
+    const agents = (typeof AGENTS !== 'undefined' ? AGENTS : []);
+    const provs = this.settings.providers || [];
+    box.innerHTML = `
+      <div class="tr-grid">
+        <label><span>${esc(I18n.t('trAgent'))}</span><select id="trAgent">${agents.map(a => `<option value="${esc(a.id)}" ${cfg.agent === a.id ? 'selected' : ''}>${esc(a.label[lang] || a.label.en)}</option>`).join('')}</select></label>
+        <label><span>${esc(I18n.t('trProvider'))}</span><select id="trProvider"><option value="">${esc(I18n.t('trProviderActive'))}</option>${provs.map(p => `<option value="${esc(p.id)}" ${cfg.provider === p.id ? 'selected' : ''}>${esc(p.name[lang] || p.name.en || p.id)}${p.hasKey ? '' : ' \u2014 \u2026'}</option>`).join('')}</select></label>
+        <label><span>${esc(I18n.t('trModel'))}</span><input id="trModel" type="text" list="modelPresets" dir="ltr" placeholder="${esc(I18n.t('trModelPh'))}" value="${esc(cfg.model || '')}" /></label>
+      </div>
+      <label class="tr-instr"><span>${esc(I18n.t('trInstr'))}</span><textarea id="trInstr" dir="ltr" rows="9">${esc(cfg.instructions || TR_DEFAULT_INSTRUCTIONS)}</textarea></label>
+      <div class="tr-foot"><button type="button" class="ghost-btn" id="trInstrReset">${esc(I18n.t('trInstrReset'))}</button></div>`;
+    document.getElementById('trInstrReset').onclick = () => { document.getElementById('trInstr').value = TR_DEFAULT_INSTRUCTIONS; };
+  },
+
+  readTranslatorSettings() {
+    const a = document.getElementById('trAgent');
+    if (!a) return this.settings.translator;
+    const instr = document.getElementById('trInstr').value.trim();
+    return {
+      agent: a.value,
+      provider: document.getElementById('trProvider').value,
+      model: document.getElementById('trModel').value.trim(),
+      instructions: instr === TR_DEFAULT_INSTRUCTIONS ? '' : instr
+    };
   },
 
   updateDocStats() {
@@ -2994,7 +3160,7 @@ const App = {
       item.className = 'ver-item';
       item.innerHTML = `
         <div class="v">${I18n.t('version')} ${v.version}</div>
-        <div class="d">${I18n.t('fromTo')}: ${esc(v.date || '—')} ${next ? '→ ' + esc(next.date) : '→ ∞'}</div>
+        <div class="d">${I18n.t('fromTo')}: ${esc(this.fmtDate(v.date) || '—')} ${next ? '→ ' + esc(this.fmtDate(next.date)) : '→ ∞'}</div>
         <div class="c">${esc(v.change ? (v.change[I18n.lang] || v.change.ar || v.change.en || '') : '')}</div>
         ${v.by ? `<div class="d">${esc(v.by)}</div>` : ''}`;
       vWrap.appendChild(item);

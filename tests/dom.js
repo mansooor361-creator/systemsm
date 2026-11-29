@@ -2078,6 +2078,53 @@ function bootDom() {
     assert(pkg.build.nsis.include === 'build/installer-include.nsh', 'nsis include configured in package.json');
   });
 
+  console.log('\n— v1.6.51: document translation + live language switch —');
+  test('v1.6.51: translate button translates the open document, saves it, and toggles back to the original', async () => {
+    const saved = {};
+    let calls = 0;
+    stubBridge.trGet = async (id) => saved[id] || null;
+    stubBridge.trSave = async (id, rec) => { saved[id] = rec; return true; };
+    stubBridge.llmChat = async (req) => { calls++; return { ok: true, text: /sworn legal translator/.test(req.system) ? '# Labor Law\n\nArticle (1) translated.' : 'x' }; };
+    App.settings.providers = [{ id: 'claude', name: { ar: 'كلاود', en: 'Claude' }, baseUrl: 'https://x/v1', model: 'm', apiKey: '', hasKey: true, enabled: true }];
+    App.settings.activeProvider = 'claude';
+    App.settings.translator = { agent: 'consultant', provider: 'claude', model: 'claude-test', instructions: '' };
+    window.daaixSettings = App.settings;
+    const d0 = KB.index[0].doc;
+    App.openDocument(d0.id);
+    await new Promise(r => setTimeout(r, 20));
+    await App.toggleTranslation();
+    const body = doc.getElementById('docBody');
+    assert(App.trShowing && body.classList.contains('is-translation') && body.dir === 'ltr', 'translation shown left-to-right');
+    assert(/translated/.test(body.textContent), 'translated text rendered');
+    assert(saved[d0.id] && saved[d0.id].model === 'claude-test', 'saved with the chosen model');
+    assert(doc.querySelector('#docHeader h1').textContent === 'Labor Law', 'header shows the English title');
+    await App.toggleTranslation();
+    assert(!App.trShowing && !body.classList.contains('is-translation'), 'back to the original');
+    const before = calls;
+    await App.toggleTranslation();
+    assert(calls === before && App.trShowing, 'saved translation reused without calling the model');
+    App.showOriginalText(KB.get(d0.id));
+  });
+  test('v1.6.51: translator settings (agent, provider, model, instructions) save with the AI settings', () => {
+    App.renderAiSettings();
+    ['trAgent', 'trProvider', 'trModel', 'trInstr'].forEach(id => assert(doc.getElementById(id), id));
+    doc.getElementById('trAgent').value = 'contracts';
+    doc.getElementById('trModel').value = 'gemini-2.5-pro';
+    doc.getElementById('trInstr').value = 'Use British spelling.';
+    const t = App.readTranslatorSettings();
+    assert(t.agent === 'contracts' && t.model === 'gemini-2.5-pro' && t.instructions === 'Use British spelling.', 'read back');
+    doc.getElementById('trInstrReset').click();
+    assert(App.readTranslatorSettings().instructions === '', 'default instructions are not stored');
+  });
+  test('v1.6.51: switching to English re-renders the settings lists and dates use AH', async () => {
+    await App.setLang('en');
+    const ocr = doc.getElementById('setPaneAi').textContent;
+    assert(!/المستشار القانوني العام/.test(ocr), 'agent names in the AI settings switch to English');
+    assert(App.fmtDate('1426/08/02هـ') === '1426/08/02 AH', 'Hijri suffix in English');
+    await App.setLang('ar');
+    assert(App.fmtDate('1426/08/02هـ') === '1426/08/02هـ', 'unchanged in Arabic');
+  });
+
   console.log('\n— v1.6.49: AI DaAIx page + legal skills —');
   test('v1.6.49: the AI DaAIx page shows legal skills by category until the first message', () => {
     Agents.logs = {}; Agents.context = [];
