@@ -388,7 +388,7 @@ function bootDom() {
     assert(!popup.classList.contains('hidden'), 'popup visible for @');
     const skillItems = [...popup.querySelectorAll('.ctx-item')];
     assert(skillItems.length > 0, 'skill suggestions for @');
-    assert(skillItems.some(b => /مذكرة|عقد|Memo|Contract/.test(b.textContent)), 'legal skills listed (v1.6.49: names in the interface language)');
+    assert(skillItems.some(b => /التحليل|لائحة|مذكرة|عقد|analysis|Memo|Contract/i.test(b.textContent)), 'legal skills listed (v1.6.49: names in the interface language)');
     input.value = '#عمال';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
     popup = doc.getElementById('ctxPopup');

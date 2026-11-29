@@ -738,6 +738,7 @@ const Agents = {
     const items = [];
     if (trigger === '@') {
       this.allSkills().forEach(sk => {
+        if (sk.special) return; /* deliberation is a command (/مداولة), not a chip */
         if (!q || sk.name.toLowerCase().includes(q)) {
           items.push({ type: 'skill', id: sk.id, label: `✨ ${sk.name}`, sub: I18n.t('ctxSkill') });
         }
