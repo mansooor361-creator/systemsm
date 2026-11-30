@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http:; frame-src https: http:; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http:; frame-src https: http:; media-src 'self' blob: mediastream:; script-src 'self'" />
   <title>DaAIx</title>
   <link rel="stylesheet" href="css/app.css" />
 </head>
@@ -440,6 +440,10 @@
               <div id="customSkillBuilder"></div>
               </details>
             </div>
+            <div class="set-card ai-col" id="agentToolsCard">
+              <div class="sc-head"><span class="sr-icon mono">⚙</span><div class="sr-main"><div class="sr-name" data-i18n="agentToolsTitle"></div></div></div>
+              <div id="agentToolsSettings"></div>
+            </div>
             <div class="set-card ai-col ai-connectors">
               <div class="sc-head"><span class="sr-icon mono">⇄</span><div class="sr-main"><div class="sr-name" data-i18n="connectorsTitle"></div></div></div>
               <div id="connectorList"></div>
@@ -527,6 +531,8 @@
   <script src="js/tools-pro.js"></script>
   <script src="js/tools-pro2.js"></script>
   <script src="js/correspondence.js"></script>
+  <script src="js/live.js"></script>
+  <script src="js/workflow.js"></script>
   <script src="js/app.js"></script>
 <script>
 (function () {

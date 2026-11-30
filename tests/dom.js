@@ -2494,6 +2494,63 @@ function bootDom() {
     App.showView('home');
   });
 
+  console.log('\n— v1.6.59: workflow agent and live assistant —');
+  test('v1.6.59: /مهمة plans, shows the plan for review, runs KB + web steps, ends with sources', async () => {
+    const WF = window.eval('Workflow');
+    const prevA = Agents.activeLlm, prevC = Agents.callLlm, prevW = window.daaix.webSearch;
+    Agents.activeLlm = () => ({ providerId: 'p', model: 'm', ready: true });
+    let calls = 0;
+    Agents.callLlm = async (req) => {
+      calls++;
+      if (calls === 1) return JSON.stringify({ title: 'بحث مكافأة نهاية الخدمة', steps: [{ id: 's1', tool: 'kb_search', args: { query: 'مكافأة نهاية الخدمة' } }, { id: 's2', tool: 'web_search', args: { query: 'مكافأة نهاية الخدمة تعديل' } }, { id: 's3', tool: 'analyze', args: { instruction: 'حلل', inputs: ['s1', 's2'] } }, { id: 's4', tool: 'rm_rf', args: {} }] });
+      return '## الخلاصة\nيستحق العامل المكافأة [1] ووفق مصدر خارجي [W1].';
+    };
+    window.daaix.webSearch = async () => ({ ok: true, items: [{ title: 'مقال', url: 'https://example.sa/a', snippet: 'نص' }] });
+    try {
+      const log = doc.createElement('div');
+      const run = await WF.start('ابحث عن مكافأة نهاية الخدمة', log);
+      assert(run && run.steps.length === 3, 'unknown tools dropped from the plan');
+      assert(log.querySelector('.wf-go'), 'plan shown for review before running');
+      await WF.execute(log.querySelector('.wf-box'), run);
+      assert(run.steps.every(s => s.status === 'done'), run.steps.map(s => s.status + ':' + (s.error || '')).join(','));
+      assert(log.querySelector('.wf-final .ai-sources'), 'verified knowledge-base sources');
+      assert(/example\.sa/.test(log.querySelector('.wf-web').textContent), 'web sources listed as external');
+    } finally { Agents.activeLlm = prevA; Agents.callLlm = prevC; window.daaix.webSearch = prevW; }
+  });
+  test('v1.6.59: live assistant — consent required, grounded checks, side-specific suggestions, record', async () => {
+    const LV = window.eval('Live');
+    App.showView('agents'); Agents.render();
+    doc.getElementById('btnAiLive').click();
+    const panel = doc.getElementById('livePanel');
+    assert(panel && panel.querySelector('#lvStart'), 'panel with start');
+    panel.querySelector('#lvStart').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert(!LV.active && /الإقرار|consent/i.test(doc.getElementById('liveMsg').textContent), 'cannot start without consent');
+    const prevA = Agents.activeLlm, prevC = Agents.callLlm;
+    Agents.activeLlm = () => ({ providerId: 'p', model: 'm', ready: true });
+    Agents.callLlm = async () => JSON.stringify({ topics: ['الصفة في الدعوى'], checks: [{ claim: 'المدة ستون يومًا', verdict: 'inaccurate', cites: [1], note: 'المدة ثلاثون يومًا' }, { claim: 'بلا نص', verdict: 'correct', cites: [] }], suggestions: [{ for: 'defendant', point: 'الصفة', answer: 'ندفع بانتفاء صفة المدعي', cites: [1] }, { for: 'claimant', point: 'x', answer: 'لا يظهر' }] });
+    try {
+      LV.cfg = Object.assign({}, LV.cfg, { mode: 'hearing', side: 'defendant', verify: true, suggest: true });
+      LV.startedAt = Date.now();
+      LV.segments = [{ at: 5, text: 'يقول وكيل المدعي إن مدة الاعتراض ستون يومًا وإن موكله يملك الصفة في الدعوى' }];
+      LV.checks = []; LV.suggestions = []; LV.topics = [];
+      await LV.analyze(true);
+      assert(LV.checks.length === 2, 'two checks recorded');
+      assert(LV.checks.find(c => c.claim === 'بلا نص').verdict === 'no_text', 'a verdict without a text is downgraded');
+      assert(LV.suggestions.length === 1 && LV.suggestions[0].for === 'defendant', 'only the chosen side');
+      assert(doc.querySelector('#liveInsights .lv-sug'), 'suggestion card shown');
+      const md = LV.toMarkdown();
+      assert(/محضر جلسة مرافعة/.test(md) && /ندفع بانتفاء صفة المدعي/.test(md) && /(غير دقيق|لا نص)/.test(md), 'record');
+    } finally { Agents.activeLlm = prevA; Agents.callLlm = prevC; panel.classList.add('hidden'); }
+  });
+  test('v1.6.59: agent tools settings card (web search, speech to text, allowed folders)', async () => {
+    window.daaix.agentToolsGet = window.daaix.agentToolsGet || (async () => ({ search: {}, stt: {}, roots: [] }));
+    window.daaix.webHasKey = window.daaix.webHasKey || (async () => false);
+    await window.eval('Workflow').renderSettings(doc.getElementById('agentToolsSettings'));
+    const c = doc.getElementById('agentToolsSettings');
+    assert(c.querySelector('#atSearchProv') && c.querySelector('#atSttModel') && c.querySelector('#atAddRoot'), 'controls present');
+  });
+
   await runAll();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

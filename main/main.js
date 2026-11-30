@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Notification, shell, Menu, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, shell, Menu, safeStorage, session, desktopCapturer } = require('electron');
 const zlib = require('zlib');
 const path = require('path');
 const fs = require('fs');
@@ -89,6 +89,19 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     try { LLM.migrateKeys(store, keyring); } catch { /* keychain unavailable: keys stay as before */ }
+    /* v1.6.59: live assistant — microphone for our own window only, and system audio
+       (loopback, Windows) through getDisplayMedia so a Teams / Zoom hearing can be heard */
+    try {
+      session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
+        const own = wc && wc.getURL && String(wc.getURL()).startsWith('file://');
+        cb(!!own);
+      });
+      session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+        desktopCapturer.getSources({ types: ['screen'] }).then(src => {
+          callback(src && src[0] ? { video: src[0], audio: 'loopback' } : {});
+        }).catch(() => callback({}));
+      });
+    } catch { /* older runtimes */ }
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -132,7 +145,7 @@ function scheduleUpdateCheck() {
 /* ------------------------------ IPC ------------------------------ */
 
 /* v1.6.48: the renderer never sees API keys or encrypted blobs (R3). */
-const SETTINGS_BLOCKED = new Set(['llmKeys', 'githubTokens']);
+const SETTINGS_BLOCKED = new Set(['llmKeys', 'githubTokens', 'agentTools']);
 ipcMain.handle('settings:get', () => LLM.publicSettings(store.getAll(), keyring));
 ipcMain.handle('settings:set', (_e, patch) => {
   const clean = {};
@@ -151,6 +164,62 @@ ipcMain.handle('llm:clearKey', (_e, providerId) => {
   return true;
 });
 ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
+/* v1.6.59: workflow-agent tools — web search / reading, files in user-approved folders,
+   speech to text. Settings key `agentTools` = { search: { provider, url }, roots: [], stt: { providerId, model, language } } */
+const AT = require('./agenttools');
+const atFetch = (url, opts) => require('electron').net.fetch(url, opts);
+const atCfg = () => store.get('agentTools', {}) || {};
+ipcMain.handle('web:search', (_e, query, n) => AT.webSearch(atCfg().search || {}, keyring.get('tool:websearch'), query, atFetch, n));
+ipcMain.handle('web:fetch', (_e, url) => AT.webFetch(url, atFetch));
+ipcMain.handle('web:setKey', (_e, key) => keyring.set('tool:websearch', String(key || '').trim()));
+ipcMain.handle('web:hasKey', () => keyring.has('tool:websearch'));
+ipcMain.handle('files:addRoot', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const cfg = Object.assign({}, atCfg());
+  cfg.roots = [...new Set((cfg.roots || []).concat(r.filePaths[0]))].slice(0, 20);
+  store.set('agentTools', cfg);
+  return cfg.roots;
+});
+ipcMain.handle('files:removeRoot', (_e, root) => {
+  const cfg = Object.assign({}, atCfg());
+  cfg.roots = (cfg.roots || []).filter(x => x !== root);
+  store.set('agentTools', cfg);
+  return cfg.roots;
+});
+/* search / speech settings (folders change only through the folder dialog above) */
+ipcMain.handle('agentTools:get', () => { const c = atCfg(); return { search: c.search || {}, stt: c.stt || {}, roots: c.roots || [] }; });
+ipcMain.handle('agentTools:set', (_e, patch) => {
+  const c = Object.assign({}, atCfg());
+  const p = patch && typeof patch === 'object' ? patch : {};
+  if (p.search) c.search = { provider: AT.SEARCH_PROVIDERS[p.search.provider] ? p.search.provider : 'tavily', url: /^https:\/\//i.test(p.search.url || '') ? String(p.search.url).slice(0, 300) : '' };
+  if (p.stt) c.stt = { providerId: String(p.stt.providerId || '').slice(0, 60), model: String(p.stt.model || '').slice(0, 80), language: String(p.stt.language || '').slice(0, 5) };
+  store.set('agentTools', c);
+  return { search: c.search || {}, stt: c.stt || {}, roots: c.roots || [] };
+});
+ipcMain.handle('files:list', (_e, dir) => AT.listFiles(atCfg().roots || [], dir, fs));
+ipcMain.handle('files:read', (_e, p) => AT.readFile(atCfg().roots || [], p, fs));
+/* every write is confirmed by the user in a native dialog the renderer cannot answer */
+ipcMain.handle('files:write', async (_e, p, text, reason) => {
+  const abs = AT.inside(atCfg().roots || [], p);
+  if (!abs) return { ok: false, error: 'outside' };
+  const exists = fs.existsSync(abs);
+  const ar = (store.get('language') || 'ar') !== 'en';
+  const r = await dialog.showMessageBox(mainWindow, {
+    type: 'question', buttons: ar ? ['حفظ', 'إلغاء'] : ['Save', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+    title: 'DaAIx', message: ar ? (exists ? 'يريد الوكيل تعديل ملف على جهازك' : 'يريد الوكيل إنشاء ملف على جهازك') : (exists ? 'The agent wants to modify a file' : 'The agent wants to create a file'),
+    detail: `${abs}\n\n${String(reason || '').slice(0, 300)}\n\n${String(text || '').slice(0, 600)}${String(text || '').length > 600 ? '\n…' : ''}${exists ? (ar ? '\n\n(ستُحفظ نسخة احتياطية .bak)' : '\n\n(a .bak copy is kept)') : ''}`
+  });
+  if (r.response !== 0) return { ok: false, error: 'declined' };
+  return AT.writeFile(atCfg().roots || [], abs, text, fs);
+});
+ipcMain.handle('stt:transcribe', (_e, req) => {
+  const c = atCfg().stt || {};
+  const p = LLM.resolveProvider(store.getAll(), keyring, (req && req.providerId) || c.providerId);
+  if (!p) return { ok: false, error: 'provider' };
+  return AT.transcribe(p, p.apiKey, Object.assign({ model: c.model, language: c.language }, req || {}), atFetch);
+});
+
 ipcMain.handle('llm:embed', (_e, req) => LLM.embed(store.getAll(), keyring, req && typeof req === 'object' ? req : {}, (url, opts) => require('electron').net.fetch(url, opts)));
 
 /* v1.6.53: save a text export (CSV, ICS, Markdown) chosen by the user */
@@ -160,6 +229,17 @@ ipcMain.handle('file:saveText', async (_e, name, text) => {
   const res = await dialog.showSaveDialog(mainWindow, { defaultPath: safe });
   if (res.canceled || !res.filePath) return { ok: false, canceled: true };
   fs.writeFileSync(res.filePath, text, 'utf8');
+  return { ok: true, path: res.filePath };
+});
+
+/* v1.6.59: save a recording (audio bytes) through a save dialog */
+ipcMain.handle('file:saveBinary', async (_e, name, bytes) => {
+  const safe = String(name || 'recording.webm').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120);
+  const buf = Buffer.from(bytes || []);
+  if (!buf.length || buf.length > 800 * 1024 * 1024) return { ok: false };
+  const res = await dialog.showSaveDialog(mainWindow, { defaultPath: safe });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  await fs.promises.writeFile(res.filePath, buf);
   return { ok: true, path: res.filePath };
 });
 

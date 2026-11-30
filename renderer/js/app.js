@@ -269,6 +269,7 @@ const App = {
     this._downloadedKbIds = new Set((downloaded || []).map(k => k.id));
     Retrieval.build();
     if (typeof Training !== 'undefined') Training.load();
+    if (typeof Live !== 'undefined') Live.arm();
     /* v1.6.45: reopen the knowledge base the user had open last time */
     const lastKb = this.settings.currentKbId;
     this.currentKbId = lastKb && KB.kbs.some(k => k.id === lastKb) && this.kbIsOn(lastKb) ? lastKb : null;
@@ -1858,6 +1859,7 @@ const App = {
     this.renderProviderList();
     this.renderDelibSettings();
     this.renderTranslatorSettings();
+    if (typeof Workflow !== 'undefined') Workflow.renderSettings(document.getElementById('agentToolsSettings'));
     const agentList = document.getElementById('agentSettingsList');
     if (agentList) {
       agentList.innerHTML = '';

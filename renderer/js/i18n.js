@@ -384,7 +384,8 @@ Object.assign(I18N.ar, {
   srGrpHeading: 'النص في عناوين المواد والأبواب', srGrpBody: 'النص في المتن — الأكثر تكرارًا أولًا', srGrpBodyWords: 'كلمات البحث في المتن — الأقرب تجاورًا أولًا',
   srEnterHint: 'اضغط Enter لعرض نتائج النص الجديد',
   subscribe: 'الاشتراك', subscribeSoon: 'صفحة الاشتراك على الموقع ستُربط قريبًا',
-  srSearching: 'جارٍ البحث في قواعد المعرفة…'
+  srSearching: 'جارٍ البحث في قواعد المعرفة…',
+  agentToolsTitle: 'أدوات الوكيل: الإنترنت والملفات والصوت', aiLive: 'المساعد المباشر'
 });
 Object.assign(I18N.en, {
   setNavTraining: 'Agent training', setDescTraining: 'How the agents are trained: human-reviewed gold examples, training patterns the agents invent from questions and the knowledge base, continuous evaluation, a glossary, a vector index and fine-tuning export.',
@@ -394,7 +395,8 @@ Object.assign(I18N.en, {
   srGrpHeading: 'Text in article and chapter headings', srGrpBody: 'Text in the content — most frequent first', srGrpBodyWords: 'Search words in the content — closest together first',
   srEnterHint: 'Press Enter to show results for the new text',
   subscribe: 'Subscribe', subscribeSoon: 'The subscription page on the website will be linked soon',
-  srSearching: 'Searching the knowledge bases…'
+  srSearching: 'Searching the knowledge bases…',
+  agentToolsTitle: 'Agent tools: web, files and audio', aiLive: 'Live assistant'
 });
 
 const I18n = {

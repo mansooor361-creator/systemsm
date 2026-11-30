@@ -534,6 +534,11 @@ const Agents = {
     bRec.title = I18n.t('setDescRecords');
     bRec.onclick = () => { if (typeof App !== 'undefined' && App.openSettingsPane) App.openSettingsPane('records'); };
     top.appendChild(bRec);
+    /* v1.6.59: live assistant for meetings and hearings */
+    const bLive = el('button', 'ai-newchat ai-live-btn', `<span class="mono">\u25c9</span> ${esc(I18n.t('aiLive'))}`);
+    bLive.id = 'btnAiLive';
+    bLive.onclick = () => { if (typeof Live !== 'undefined') Live.toggle(); };
+    top.appendChild(bLive);
     top.appendChild(bNewChat);
     ws.appendChild(top);
 
@@ -694,6 +699,12 @@ const Agents = {
     if (sk.special === 'deliberate') {
       this.context = this.context.filter(c => c.type !== 'skill');
       input.value = (I18n.lang === 'en' ? '/deliberate ' : '/مداولة ');
+    } else if (sk.special === 'workflow') {
+      this.context = this.context.filter(c => c.type !== 'skill');
+      input.value = (I18n.lang === 'en' ? '/task ' : '/مهمة ');
+    } else if (sk.special === 'live') {
+      if (typeof Live !== 'undefined') Live.open();
+      return;
     } else if (sk.special === 'correspondence') {
       this.context = this.context.filter(c => c.type !== 'skill');
       input.value = (I18n.lang === 'en' ? '/letter ' : '/مراسلة ');
@@ -900,6 +911,16 @@ const Agents = {
     qEl.textContent = msg;
     log.appendChild(qEl);
     this.syncWelcome();
+
+    /* v1.6.59: "/مهمة <goal>" — workflow agent: reviewed plan, tools in and out of the app */
+    if (typeof Workflow !== 'undefined' && Workflow.isCommand(msg)) {
+      await Workflow.start(Workflow.stripCommand(msg), log);
+      this.busy = false;
+      if (stopBtn) stopBtn.classList.add('hidden');
+      if (sendBtn) sendBtn.disabled = false;
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
 
     /* v1.6.55: "/مراسلة <letter>" — correspondence compliance check: conflict / no conflict */
     if (typeof Corr !== 'undefined' && Corr.isCommand(msg)) {

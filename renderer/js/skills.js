@@ -166,6 +166,16 @@ const LEGAL_SKILLS = [
     } },
 
   /* ---------------- compliance & governance ---------------- */
+  { id: 'workflow', cat: 'analysis', icon: '⟳', agent: 'research', special: 'workflow',
+    label: { ar: 'وكيل سير العمل', en: 'Workflow agent' },
+    desc: { ar: 'مهمة متعددة الخطوات: قواعد المعرفة، الإنترنت، ملفات جهازك، التسجيل الصوتي، ثم نتيجة منظمة بمصادرها.', en: 'A multi-step task: knowledge bases, the web, files on your device, audio — then an organised result with sources.' },
+    hint: { ar: 'اكتب الهدف بعد /مهمة', en: 'Write the goal after /task' },
+    prompt: { ar: '', en: '' } },
+  { id: 'live', cat: 'analysis', icon: '◉', agent: 'research', special: 'live',
+    label: { ar: 'المساعد المباشر', en: 'Live assistant' },
+    desc: { ar: 'اجتماع أو جلسة مرافعة (Teams وغيره): تسجيل وتفريغ وترجمة مباشرة، تحقق مما يقال، وإجابات مقترحة للمدعي أو المدعى عليه.', en: 'A meeting or hearing (Teams etc.): live recording, transcript and translation, checks and suggested answers for either side.' },
+    hint: { ar: 'يفتح لوحة المساعد المباشر', en: 'Opens the live assistant panel' },
+    prompt: { ar: '', en: '' } },
   { id: 'correspondence', cat: 'compliance', icon: '✉', agent: 'governance', special: 'correspondence',
     label: { ar: 'فحص امتثال مراسلة', en: 'Correspondence compliance' },
     desc: { ar: 'خطاب لدولة أو جهة حكومية، بريد لشركة، طلب للمحكمة: تعارض أو لا تعارض مع الأنظمة والسياسات والاتفاقيات.', en: 'A letter to a state or authority, an email, a court inquiry: conflict or no conflict with laws, policies and treaties.' },
