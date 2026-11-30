@@ -2380,6 +2380,7 @@ const App = {
 
   /* ---------- search: textual + semantic modes, detailed result cards ---------- */
   searchMode: 'text',
+  ASYNC_SEARCH_DOCS: 800,
   searchCat: 'all',
   searchKb: 'all',
 
@@ -2430,8 +2431,24 @@ const App = {
     /* v1.6.57: the same search (filter chips, knowledge-base switch, back ‹) reuses the
        ranked list instead of searching every document again */
     const key = [this.searchMode, query, [...enabled].sort().join(','), KB._gen || 0].join('\u0001');
-    const all = (this._srCache && this._srCache.key === key) ? this._srCache.all
-      : (this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope));
+    let all;
+    if (this._srCache && this._srCache.key === key) all = this._srCache.all;
+    else if (this.searchMode !== 'semantic' && KB.index.length > this.ASYNC_SEARCH_DOCS) {
+      /* v1.6.58: large knowledge bases are searched in slices — the window stays responsive
+         and shows progress; the page renders when the ranked list is ready */
+      const token = this._srToken = (this._srToken || 0) + 1;
+      box.innerHTML = `<div class="sr-loading"><span class="sr-spin"></span>${esc(I18n.t('srSearching'))} <b id="srProg">0%</b></div>`;
+      KB.searchAsync(query, 2000, scope, (d, t) => {
+        const el = document.getElementById('srProg');
+        if (el) el.textContent = Math.min(99, Math.round(d / (t || 1) * 100)) + '%';
+      }).then(res => {
+        if (token !== this._srToken) return;
+        this._srCache = { key, all: res };
+        this.search(query);
+      });
+      return;
+    } else all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
+    this._srToken = (this._srToken || 0) + 1;
     this._srCache = { key, all };
     this._srTotal = (all && all.total != null) ? all.total : all.length;
     if (!this.searchKb || (this.searchKb !== 'all' && !all.some(r => r.doc.kbId === this.searchKb))) this.searchKb = 'all';
@@ -2575,6 +2592,7 @@ const App = {
         document.querySelectorAll('#centerTabs .ctab').forEach(b => b.classList.toggle('active', b === btn));
         ['props', 'original', 'pub'].forEach(t =>
           document.getElementById('pane' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== btn.dataset.tab));
+        this.fillPane(btn.dataset.tab);
       };
     });
     document.querySelectorAll('#rightTabs .rtab').forEach(btn => {
@@ -2582,6 +2600,7 @@ const App = {
         document.querySelectorAll('#rightTabs .rtab').forEach(b => b.classList.toggle('active', b === btn));
         ['amend', 'rulings', 'relations', 'chat'].forEach(t =>
           document.getElementById('rpane' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== btn.dataset.tab));
+        this.fillPane(btn.dataset.tab);
         if (btn.dataset.tab !== 'chat' && document.body.classList.contains('chat-expanded')) {
           document.body.classList.remove('chat-expanded'); this.applyColumnWidths();
           const ex = document.getElementById('docChatExpand');
@@ -3020,11 +3039,12 @@ const App = {
       this.fillDocContent(bodyEl, doc);
     }
 
-    this.renderOriginal(doc);
-    this.renderPublication(doc);
-    this.renderRightAmend(doc);
-    this.renderRightRulings(doc);
-    this.renderRightRelations(doc);
+    /* v1.6.58 (lighter): side panes are filled only when visible — the original-PDF
+       viewer, the publication pane and the right-rail panels used to be built for every
+       document opened even when hidden (the PDF iframe loaded the whole file each time) */
+    this._paneDoc = doc;
+    this._paneDone = {};
+    this.fillVisiblePanes();
     document.getElementById('docChatLog').innerHTML = '';
 
     this.buildToc();
@@ -3230,6 +3250,25 @@ const App = {
     /* v1.6.46: the text follows the document's own language — an Arabic document reads
        right-to-left even in the English interface, and an English one left-to-right */
     bodyEl.dir = this.textIsRtl(doc.body || (doc.title && (doc.title.ar || doc.title.en)) || '') ? 'rtl' : 'ltr';
+  },
+
+  fillPane(tab) {
+    const doc = this._paneDoc;
+    if (!doc || (this._paneDone && this._paneDone[tab])) return;
+    this._paneDone = this._paneDone || {};
+    this._paneDone[tab] = true;
+    if (tab === 'original') this.renderOriginal(doc);
+    else if (tab === 'pub') this.renderPublication(doc);
+    else if (tab === 'amend') this.renderRightAmend(doc);
+    else if (tab === 'rulings') this.renderRightRulings(doc);
+    else if (tab === 'relations') this.renderRightRelations(doc);
+  },
+
+  fillVisiblePanes() {
+    const c = document.querySelector('#centerTabs .ctab.active');
+    if (c) this.fillPane(c.dataset.tab);
+    const r = document.querySelector('#rightTabs .rtab.active');
+    if (r) this.fillPane(r.dataset.tab);
   },
 
   renderOriginal(doc) {

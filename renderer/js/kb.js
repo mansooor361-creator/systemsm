@@ -535,20 +535,59 @@ const KB = {
 
   /* v1.6.45: opts.kbIds (a Set) limits the search to the opened knowledge base(s) */
   search(query, limit = 2000, opts = {}) {
-    const qTokens = this.tokenize(query);
-    if (!qTokens.length) return [];
+    const q = this.prepQuery(query);
+    if (!q) return [];
     this.ensureStats();
-    const phrase = qTokens.join(' ');
-    const qStemList = qTokens.map(t => this.stem(t));
-    const kbIds = opts && opts.kbIds ? opts.kbIds : null;
     const scored = [];
-    for (const entry of this.index) {
-      if (kbIds && !kbIds.has(entry.kbId)) continue;
-      const st = this.searchTier(entry, qTokens, phrase, qStemList);
-      if (!st) continue;
-      const bm = this.bm25(qTokens, entry);
-      scored.push({ entry, st, bm, qs: qStemList });
+    for (const entry of this.index) { const s = this.scoreEntry(entry, q, opts); if (s) scored.push(s); }
+    return this.finishSearch(scored, q, limit);
+  },
+
+  prepQuery(query) {
+    const qTokens = this.tokenize(query);
+    if (!qTokens.length) return null;
+    return { qTokens, phrase: qTokens.join(' '), qStemList: qTokens.map(t => this.stem(t)) };
+  },
+
+  scoreEntry(entry, q, opts) {
+    const kbIds = opts && opts.kbIds ? opts.kbIds : null;
+    if (kbIds && !kbIds.has(entry.kbId)) return null;
+    const st = this.searchTier(entry, q.qTokens, q.phrase, q.qStemList);
+    if (!st) return null;
+    return { entry, st, bm: this.bm25(q.qTokens, entry), qs: q.qStemList };
+  },
+
+  /* v1.6.58: the same search in ~12 ms slices — the window keeps responding while a large
+     knowledge base is searched (first the remaining index warm-up, then scoring, then the
+     proximity windows); onProgress(done, total) drives the results-page indicator */
+  async searchAsync(query, limit = 2000, opts = {}, onProgress) {
+    const q = this.prepQuery(query);
+    if (!q) return [];
+    const gen = this._gen;
+    const tick = () => new Promise(r => setTimeout(r, 0));
+    const total = this.index.length;
+    let t0 = Date.now();
+    for (let i = 0; i < total; i++) {
+      const e = this.index[i];
+      if (!e._f) this.fillEntry(e);
+      if (Date.now() - t0 > 12) { if (onProgress) onProgress(i, total * 2); await tick(); t0 = Date.now(); if (gen !== this._gen) return this.searchAsync(query, limit, opts, onProgress); }
     }
+    this.ensureStats();
+    const scored = [];
+    for (let i = 0; i < total; i++) {
+      const s = this.scoreEntry(this.index[i], q, opts);
+      if (s) {
+        if (s.st.rank === 7 && s.st.win == null) s.st.win = this.minWindow(s.entry.stemList || (s.entry.stemList = s.entry.tokens.map(t => this.stem(t))), new Set(q.qStemList));
+        scored.push(s);
+      }
+      if (Date.now() - t0 > 12) { if (onProgress) onProgress(total + i, total * 2); await tick(); t0 = Date.now(); if (gen !== this._gen) return this.searchAsync(query, limit, opts, onProgress); }
+    }
+    if (onProgress) onProgress(total * 2, total * 2);
+    return this.finishSearch(scored, q, limit);
+  },
+
+  finishSearch(scored, q, limit) {
+    const qTokens = q.qTokens, qStemList = q.qStemList;
     const n = qTokens.length || 1;
     scored.sort((a, b) => this.compareHits(a, b, n));
     /* v1.6.47: how many times the searched text appears in each document — the

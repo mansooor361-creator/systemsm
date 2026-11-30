@@ -8,8 +8,7 @@
 body.theme-light {
   --bg: #f5f6f8; --bg2: #ffffff; --bg3: #eef1f5;
   --border: #d7dde6; --text: #1a2230; --muted: #5b6b80;
-  --shadow: 0 8px 24px rgba(20,40,80,.12);
-}
+  --shadow: 0 8px 24px rgba(20,40,80,.12);}
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
@@ -17,8 +16,7 @@ html, body { height: 100%; }
 body {
   font-family: var(--font-ui, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', system-ui, sans-serif);
   background: var(--bg); color: var(--text); overflow: hidden;
-  font-size: var(--font-size, 16px);
-}
+  font-size: var(--font-size, 16px);}
 button, input, select, textarea { font-family: inherit; font-size: 15px; color: var(--text); }
 button { cursor: pointer; }
 .hidden { display: none !important; }
@@ -49,7 +47,7 @@ button { cursor: pointer; }
 /* v1.6.46: the window-tab bar is always visible since v1.6.42; the work area now takes
    only the height that is left, so the bottom of each page (e.g. the chat box) is no
    longer cut off */
-body { display: flex; flex-direction: column; }
+body { display: flex; flex-direction: column;}
 body > #topbar, body > #tabBar { flex: none; }
 body > #layout { flex: 1; min-height: 0; height: auto; }
 
@@ -68,17 +66,17 @@ body > #layout { flex: 1; min-height: 0; height: auto; }
   display: flex; align-items: center; justify-content: center;
 }
 .mono { filter: grayscale(1); }
-.rail-btn:hover { background: var(--bg3); color: var(--text); }
-.rail-home { font-size: 24px; font-weight: 400; }
+
+.rail-home { font-size: 24px; font-weight: 400;}
 .tool-rail { display: flex; flex-direction: column; gap: 4px; }
 .tool-rail-btn { font-size: 16px; }
 .tb-btn.rail-btn { width: 36px; height: 36px; background: transparent; border: none; font-size: 18px; }
-.rail-btn:hover { background: var(--bg3); color: var(--text); }
+.rail-btn:hover { background: var(--bg3); color: var(--text);}
 .rail-sep { width: 24px; height: 1px; background: var(--border); margin: 4px 0; flex: none; }
 /* gear pinned at the rail bottom even when the rail scrolls */
 #btnDrawer { position: sticky; bottom: 0; background: var(--bg2); z-index: 3; flex: none; }
 /* home icon in the brand gold, classic and simple */
-.rail-home { color: var(--accent); }
+.rail-home { color: var(--accent);}
 .drawer-footer { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 13px; }
 .side-section-title { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin: 14px 16px 8px; }
 .site-link { color: var(--accent2); text-decoration: none; }
@@ -150,7 +148,7 @@ body > #layout { flex: 1; min-height: 0; height: auto; }
 .chip.type.t-ruling, .chip.type.t-principle { color: var(--danger); border-color: var(--danger); }
 .chip.type.t-circular { color: var(--muted); border-color: var(--border); }
 .sr-top { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
-.sr-item .t { font-weight: 700; font-size: 16px; }
+
 .sr-open { font-size: 13px; color: var(--accent2); text-decoration: none; }
 .sr-props {
   margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr;
@@ -159,7 +157,7 @@ body > #layout { flex: 1; min-height: 0; height: auto; }
 .sr-props div { font-size: 13px; color: var(--text); display: flex; gap: 6px; }
 .sr-props span { color: var(--muted); min-width: 110px; }
 .sr-props div b, .sr-props div strong { color: var(--accent); font-weight: 700; }
-.sr-item .t { font-weight: 700; font-size: 16px; margin-bottom: 3px; }
+.sr-item .t { font-weight: 700; font-size: 16px; margin-bottom: 3px;}
 .sr-item .m { font-size: 12px; color: var(--muted); }
 .sr-item .snip { font-size: 14px; color: var(--muted); margin-top: 6px; line-height: 1.7; }
 
@@ -182,8 +180,8 @@ html[lang="en"] #view-doc > * { direction: ltr; }
 .toc-item.lvl1 { font-weight: 700; color: var(--text); }
 .toc-item.lvl2 { font-weight: 600; }
 .toc-item .toc-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toc-toggle { flex: none; width: 12px; text-align: center; color: var(--muted); font-size: 10px; cursor: pointer; user-select: none; }
-.toc-toggle:hover { color: var(--text); }
+.toc-toggle { flex: none; text-align: center; cursor: pointer; user-select: none;}
+
 .toc-toggle.leaf { cursor: default; opacity: .3; }
 /* v1.6.38: unified chevron — rotated down when open, right when folded */
 .toc-node .toc-toggle.rot { display: inline-flex; justify-content: center; transform: rotate(90deg); transition: transform .12s ease; }
@@ -206,7 +204,7 @@ html[lang="en"] #view-doc > * { direction: ltr; }
 }
 .toc-children.collapsed { display: none; }
 
-.doc-center { flex: 1; overflow-y: auto; position: relative; min-width: 0; background: var(--paper); color: var(--paper-text); }
+.doc-center { flex: 1; overflow-y: auto; position: relative; min-width: 0; background: var(--paper); color: var(--paper-text);}
 /* v1.6.34: canonical legal paragraphs — numbered & literal (lettered) */
 .num-p, .lit-p { display: flex; gap: 8px; align-items: baseline; margin: 7px 0; line-height: 1.9; font-size: 15px; }
 .num-p { padding-inline-start: 6px; }
@@ -218,13 +216,12 @@ html[lang="en"] #view-doc > * { direction: ltr; }
 .doc-paper {
   background: transparent; color: inherit;
   max-width: 880px; margin: 0 auto; border-radius: 0;
-  padding: 32px 44px; box-shadow: none; min-height: 100%;
-}
+  padding: 32px 44px; box-shadow: none;}
 .doc-paper.editing { outline: 2px dashed var(--accent); }
 .doc-paper h1 { font-size: 26px; color: #8a6d1f; margin-bottom: 12px; }
 .doc-paper .doc-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
 .doc-summary { color: var(--paper-muted); font-size: 16px; line-height: 1.9; margin-bottom: 18px; }
-#docBody { line-height: 2.1; font-size: 16px; }
+
 #docBody h1, #docBody h2, #docBody h3 { margin: 22px 0 10px; color: var(--text); }
 #docBody h1 { font-size: 21px; } #docBody h2 { font-size: 18px; } #docBody h3 { font-size: 16px; }
 #docBody h4 { font-size: 15.5px; margin: 18px 0 8px; color: #7a5c10; }
@@ -259,8 +256,7 @@ html[lang="en"] #view-doc > * { direction: ltr; }
 
 .doc-props {
   width: 255px; min-width: 255px;
-  overflow-y: auto; padding: 22px 14px; background: var(--bg2);
-}
+  overflow-y: auto; background: var(--bg2);}
 .side-block { margin-bottom: 24px; }
 .side-block h3 { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; margin-bottom: 12px; }
 .prop-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
@@ -332,8 +328,8 @@ button.danger { background: transparent; border: 1px solid var(--danger); color:
 .agents-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .agents-head h2 { font-size: 22px; }
 .agents-menu { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
-.agent-desc { color: var(--muted); margin-bottom: 16px; max-width: 780px; line-height: 1.8; font-size: 15px; }
-.agent-workspace { max-width: none; }
+.agent-desc { max-width: 780px; line-height: 1.8;}
+
 .agent-commands { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
 .cmd-chip {
   background: var(--bg3); border: 1px solid var(--border); border-radius: 16px;
@@ -416,13 +412,13 @@ button.danger { background: transparent; border: 1px solid var(--danger); color:
 .set-cards-settings .set-card .primary { padding: 7px 16px; font-size: 13px; }
 .set-cards-settings .connectors-hint { margin: 0; }
 #connectorList ~ .sc-foot, .set-cards-settings .sc-foot .update-status { margin-inline-end: auto; }
-.update-status { font-size: 12px; color: var(--muted); }
+
 #connectorList ~ .sc-foot { justify-content: flex-end; }
 .hint { font-size: 13px; color: var(--muted); line-height: 1.8; }
-.update-status { font-size: 13px; align-self: center; color: var(--accent2); }
+.update-status { font-size: 13px; align-self: center; color: var(--accent2);}
 #view-settings .primary { max-width: none; width: 100%; }
 /* v1.6.37: KB + tools settings span the whole window */
-.set-pane { max-width: none; }
+
 #kbSettingsList.settings-cards, #toolSettingsList.settings-cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 
 /* ---------- drawer ---------- */
@@ -472,8 +468,8 @@ button.danger { background: transparent; border: 1px solid var(--danger); color:
 .rtab:hover { color: var(--text); }
 .ctab.active, .rtab.active { color: var(--text); font-weight: 700; border-bottom-color: var(--accent); background: var(--bg3); }
 .center-pane, .right-pane { flex: 1; overflow-y: auto; padding: 14px; }
-.doc-center { overflow: hidden; }
-.doc-props { overflow: hidden; }
+.doc-center { overflow: hidden;}
+.doc-props { overflow: hidden;}
 .pane-note { margin-bottom: 12px; font-size: 13px; }
 .sub-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
 .stab {
@@ -481,15 +477,14 @@ button.danger { background: transparent; border: 1px solid var(--danger); color:
   border: 1px solid var(--border); border-radius: 6px; color: var(--muted);
 }
 .stab.active { color: var(--text); font-weight: 700; border-color: var(--accent); }
-.doc-center { display: flex; flex-direction: column; }
-.doc-props { display: flex; flex-direction: column; padding: 0; }
+.doc-center { display: flex; flex-direction: column;}
+.doc-props { display: flex; flex-direction: column; padding: 0;}
 #docToc.collapsed { display: none; }
 .toc-toggle {
   align-self: center; margin: 4px 0; padding: 2px 3px; font-size: 11px;
   background: transparent; color: var(--muted); border: none;
-  border-radius: 6px; height: fit-content; width: 12px;
-}
-.toc-toggle:hover { color: var(--text); }
+  border-radius: 6px; height: fit-content; width: 12px;}
+.toc-toggle:hover { color: var(--text);}
 
 /* v1.6.37: explicit heading definitions — each level has a fixed, deliberate style;
    backgrounds are overridable per level via settings (--h-bg1 … --h-bg6) */
@@ -605,11 +600,10 @@ body.theme-dark details.deep-fold > summary h6 { color: var(--text); }
 .pdf-frame { width: 100%; height: calc(100vh - 220px); min-height: 480px; border: 1px solid var(--border); border-radius: 8px; background: var(--paper); }
 
 /* ---------- classic chat input (small, neutral) ---------- */
-.chat-input-row textarea { font-size: 14px; padding: 8px 12px; }
+.chat-input-row textarea { font-size: 14px; padding: 8px 12px;}
 .chat-input-row .primary {
-  background: var(--bg3); color: var(--text); border: 1px solid var(--border);
-  width: 36px; height: 34px; font-size: 13px; padding: 0; flex: none;
-}
+  background: var(--bg3); border: 1px solid var(--border);
+  width: 36px; height: 34px; font-size: 13px; padding: 0; flex: none;}
 .chat-input-row .primary:hover { border-color: var(--accent); }
 
 /* ---------- v1.5: settings — 3 windows (settings | KBs | tools) ---------- */
@@ -626,7 +620,7 @@ body.theme-dark details.deep-fold > summary h6 { color: var(--text); }
 .set-tab.active {
   color: var(--text); font-weight: 700; border-bottom-color: var(--accent); background: var(--bg3);
 }
-.set-pane { max-width: 860px; }
+.set-pane { max-width: 860px;}
 .kb-add-row { display: flex; gap: 10px; align-items: center; margin: 12px 0 18px; flex-wrap: wrap; }
 .kb-add-row input {
   flex: 1; min-width: 260px; padding: 10px 12px; font-size: 14px;
@@ -714,7 +708,7 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
 .login-actions button { flex: 1; padding: 10px; }
 
 /* ---------- agent @-context ---------- */
-.agent-ctx { margin: 10px 0; position: relative; }
+.agent-ctx { margin: 10px 0; position: relative;}
 .ctx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .ctx-chip {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
@@ -733,18 +727,13 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
   overflow-y: auto; background: var(--bg2); border: 1px solid var(--border);
   border-radius: 8px; box-shadow: var(--shadow); padding: 4px;
 }
-.ctx-item {
-  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%;
-  text-align: start; padding: 8px 10px; background: transparent; border: none;
-  border-radius: 6px; font-size: 14px; color: var(--text);
-}
-.ctx-item:hover { background: var(--bg3); }
+.ctx-item { justify-content: space-between;}
+
 
 /* classic send arrow: muted when empty, accent when there is text to send */
 .chat-input-row .primary {
   color: var(--muted);
-  transition: color .15s, border-color .15s;
-}
+  transition: color .15s, border-color .15s;}
 .chat-input-row .primary.ready { color: var(--accent); border-color: var(--accent); }
 .chat-input-row .primary:disabled { opacity: .5; cursor: default; }
 
@@ -752,8 +741,8 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
 .doc-chat-log { flex: 1; min-height: 200px; }
 #rpaneChat { display: flex; flex-direction: column; }
 #rpaneChat.hidden { display: none !important; }
-#rpaneChat .chat-input-row { display: flex; gap: 8px; }
-#rpaneChat textarea { flex: 1; resize: vertical; }
+#rpaneChat .chat-input-row { display: flex; gap: 8px;}
+#rpaneChat textarea { flex: 1;}
 
 /* document info strip (merged with the top of the document page) */
 .doc-info {
@@ -766,11 +755,11 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
 .doc-info .iv { color: var(--paper-text); font-weight: 600; }
 
 /* agent chat (Copilot-style): pinned input at the bottom, log scrolls, popups open upward */
-#view-agents { overflow: hidden; display: flex; flex-direction: column; }
-.agent-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.agent-log { flex: 1; min-height: 160px; max-height: none; overflow-y: auto; }
-.agent-ctx { flex: none; }
-.agent-input-row { flex: none; }
+
+.agent-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0;}
+
+.agent-ctx { flex: none;}
+
 
 /* v1.6.22 — full-page classic topbar: mode + project pickers and actions */
 .agent-topbar {
@@ -838,16 +827,16 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
 .mem-save-btn:hover { color: var(--text); border-color: var(--border); }
 #agentStop { width: 42px; height: 42px; font-size: 16px; flex: none; align-self: flex-end; border-radius: 8px; }
 #agentStop.hidden { display: none; }
-.agent-desc { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+.agent-desc { color: var(--muted); font-size: 14px; margin-bottom: 10px;}
 #agentInput { flex: 1; resize: vertical; }
 
 /* v1.6.4 — single AI DaAIx assistant, providers, usage quota, classic input */
-.agent-workspace { max-width: none; width: 100%; }
+.agent-workspace { max-width: none; width: 100%;}
 .agent-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .agent-head .ai-star, .ai-assistant-title .ai-star { font-size: 20px; }
 .agent-head .agent-name { font-weight: 700; font-size: 18px; }
 .ai-assistant-title { display: flex; align-items: center; gap: 10px; }
-.agent-input-row textarea { flex: 1; }
+.agent-input-row textarea { flex: 1;}
 .usage-meter {
   display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px;
   font-size: 11px; color: var(--muted); margin: 2px 0 4px;
@@ -881,14 +870,14 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
 /* v1.6.5 — doc chat in right column, DB picker button, feed list view */
 .kb-db-btn { display: flex; align-items: center; justify-content: center; }
 .kb-db-btn svg { display: block; }
-.rpane-chat-head { display: flex; justify-content: flex-start; padding: 2px 0 6px; }
-body.chat-expanded #docProps { width: 55%; min-width: 340px; }
+.rpane-chat-head { display: flex;}
+
 .feed-head { display: flex; align-items: center; gap: 10px; max-width: 1100px; }
 .updates-feed.feed-list { display: flex; flex-direction: column; }
 .updates-feed.feed-list .feed-item { flex-direction: row; align-items: center; width: 100%; }
 
 /* ---------- v1.6.7: theme-aware document paper ---------- */
-body.theme-dark { --paper: #161d2e; --paper-text: #e6edf7; --paper-muted: #93a1b8; }
+body.theme-dark { --paper: #161d2e; --paper-text: #e6edf7; --paper-muted: #93a1b8;}
 body.theme-dark .doc-paper .co-note, body.theme-dark .doc-paper .co-info,
 body.theme-dark .doc-paper .co-tip, body.theme-dark .doc-paper .co-warning,
 body.theme-dark .doc-paper .co-caution, body.theme-dark .doc-paper .co-example,
@@ -948,22 +937,22 @@ body.theme-dark .article-card .anum { color: #e8cd82; }
 #kbProgressFile { font-size: 12px; }
 
 /* ---------- v1.6.10: tidy chat inputs, expand-to-window, tab bar controls ---------- */
-.chat-input-row textarea { background: var(--bg3); color: var(--text); }
+.chat-input-row textarea { background: var(--bg3); color: var(--text);}
 .chat-input-row textarea::placeholder { color: var(--muted); opacity: 1; }
-#rpaneChat .chat-input-row { padding: 10px 12px; align-items: flex-end; }
-#rpaneChat textarea { resize: none; font-size: 13px; min-height: 38px; max-height: 130px; padding: 8px 10px; border-radius: 8px; }
+#rpaneChat .chat-input-row { padding: 10px 12px; align-items: flex-end;}
+#rpaneChat textarea { resize: none; font-size: 13px; min-height: 38px; max-height: 130px; padding: 8px 10px; border-radius: 8px;}
 #rpaneChat .chat-input-row .primary { width: 42px; height: 42px; font-size: 20px; padding: 0; flex: none; align-self: flex-end; border-radius: 8px; }
 
 body.chat-expanded #docToc,
 body.chat-expanded #btnTocToggle,
 body.chat-expanded #docCenter { display: none; }
-body.chat-expanded #docProps { width: 100%; min-width: 0; flex: 1; max-width: none; }
 
-#view-agents { display: flex; flex-direction: column; overflow: hidden; }
+
+#view-agents { display: flex; flex-direction: column; overflow: hidden;}
 #agentWorkspace { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.agent-log { flex: 1; min-height: 0; max-height: none; overflow-y: auto; }
-.agent-input-row { flex: none; }
-.agent-input-row textarea { background: var(--bg3); }
+.agent-log { flex: 1; min-height: 0; max-height: none; overflow-y: auto;}
+.agent-input-row { flex: none;}
+.agent-input-row textarea { background: var(--bg3);}
 
 .tab-nav-btn, .tab-new-btn {
   background: transparent; border: 1px solid var(--border); color: var(--muted);
@@ -1016,8 +1005,7 @@ mark.hl { background: var(--bg3); color: var(--text); font-weight: 600; padding:
 .col-split:hover::after, .col-split.dragging::after { background: var(--text); opacity: .8; }
 #docProps.collapsed { display: none; }
 .props-toggle {
-  align-self: flex-start; margin: 6px 2px;
-}
+  align-self: flex-start; margin: 6px 2px;}
 
 /* ---------- v1.6.36: new-tab home launcher ---------- */
 .home-sec {
@@ -1061,9 +1049,9 @@ mark.hl { background: var(--bg3); color: var(--text); font-weight: 600; padding:
 }
 /* content fills the whole page height, always formatted top-to-bottom */
 #paneProps, #paneOriginal, #panePub { display: flex; flex-direction: column; }
-.doc-paper { min-height: 100%; }
-body.theme-dark { --h-fg: #e8cd82; }
-body.theme-light { --h-fg: #7a5c10; }
+.doc-paper { min-height: 100%;}
+body.theme-dark { --h-fg: #e8cd82;}
+body.theme-light { --h-fg: #7a5c10;}
 body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg); }
 
 /* ---------- v1.6.38: factory reset + calmer reading-style architecture ---------- */
@@ -1100,9 +1088,8 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
   display: flex; align-items: center; gap: 8px; width: 100%;
   background: none; border: 0; color: var(--text); font: inherit; font-size: 13px;
   padding: 7px 10px; border-radius: 6px; cursor: pointer; transition: background .12s;
-  text-align: start;
-}
-.ctx-item:hover { background: var(--bg3); }
+  text-align: start;}
+.ctx-item:hover { background: var(--bg3);}
 .ctx-ico { width: 18px; text-align: center; color: var(--muted); }
 .ctx-empty { padding: 8px 10px; color: var(--muted); font-size: 13px; }
 
@@ -1248,9 +1235,9 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
 .right-pane { padding: 12px 14px; }
 .right-pane .sub-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .right-pane .sub-tabs .stab { width: 100%; }
-.props-toggle { background: transparent; }
+.props-toggle { background: transparent;}
 #propsSplit + .props-toggle { margin: 6px 0; }
-.rpane-chat-head { justify-content: flex-end; padding: 0 0 6px; }
+.rpane-chat-head { justify-content: flex-end; padding: 0 0 6px;}
 .sr-cat-n { font-size: 11px; opacity: .75; margin-inline-start: 4px; }
 
 /* ---------- v1.6.46: the expand button turns the chat into a full-page conversation ---------- */
@@ -1262,8 +1249,7 @@ body.chat-expanded #propsSplit,
 body.chat-expanded #btnPropsToggle { display: none !important; }
 body.chat-expanded #docProps {
   display: flex !important; flex: 1 1 auto;
-  width: auto !important; min-width: 0 !important; max-width: none !important;
-}
+  width: auto !important; min-width: 0 !important; max-width: none !important;}
 body.chat-expanded #rpaneChat .doc-chat-log,
 body.chat-expanded #rpaneChat .chat-input-row {
   width: 100%; max-width: 920px; margin-inline: auto; box-sizing: border-box;
@@ -1541,7 +1527,7 @@ html[dir="rtl"] #view-settings .set-nav .set-tab.active { box-shadow: inset -3px
 #view-settings #setPaneUpdates .set-card > label > input { width: 420px; max-width: 60%; }
 
 /* knowledge bases: source tiles + installed list */
-#view-settings .src-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 8px; }
+#view-settings .src-tiles { display: grid; gap: 10px; margin: 0 0 8px;}
 #view-settings .src-tile {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px;
   min-height: 64px; padding: 12px 14px; text-align: start; font-size: 14px; font-weight: 700; color: var(--text);
@@ -1683,7 +1669,7 @@ html[dir="rtl"] #view-settings .set-adv[open] > summary::before { transform: rot
 #view-settings .sc-foot button.primary { width: auto; min-width: 120px; }
 
 /* v1.6.52: legal data API connectors */
-#view-settings .src-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#view-settings .src-tiles { grid-template-columns: repeat(5, minmax(0, 1fr));}
 #view-settings .src-tile[data-src=apiconn]::before { content: '\2301'; }
 #view-settings .kb-apiconn-panel {
   padding: 16px; margin: 4px 0 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
@@ -1712,12 +1698,12 @@ html[dir="rtl"] #view-settings .set-adv[open] > summary::before { transform: rot
 #view-settings .ac-main { flex: 1; min-width: 0; }
 #view-settings .ac-main .hint { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-settings .ac-name { font-weight: 700; font-size: 14px; }
-#view-settings .ac-row .ac-q { width: 220px; flex: none; }
+
 #view-settings .ac-row button { flex: none; }
 @media (max-width: 1200px) { #view-settings .src-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 #view-settings .ac-actions > button, #view-settings .ac-row > button { width: auto !important; flex: none !important; }
 #view-settings .ac-actions > input { flex: 1 1 auto !important; width: auto !important; min-width: 160px; }
-#view-settings .ac-row .ac-q { width: 220px !important; flex: none !important; }
+#view-settings .ac-row .ac-q { width: 220px !important; flex: none !important;}
 #view-settings .ac-row .ac-main { flex: 1 1 auto; }
 
 /* =============== v1.6.53: professional legal tools =============== */
@@ -1845,7 +1831,7 @@ html[dir="rtl"] #view-settings .set-adv[open] > summary::before { transform: rot
    --md-base is the content size of each reading surface; user overrides
    (--h-sizeN from Settings ▸ Reading) still win.
    ============================================================ */
-#docBody { --md-base: 15.5px; font-size: var(--md-base); }
+#docBody { --md-base: 15.5px; font-size: var(--md-base);}
 .chat-a .doc-body, .agent-result .doc-body, .ai-msg .doc-body, .delib-final .doc-body, .tool-card .doc-body, .pro-wrap .doc-body { --md-base: 14.5px; font-size: var(--md-base); }
 #docBody .doc-body { font-size: var(--md-base); }
 
@@ -2015,7 +2001,7 @@ h2.tool-title { font-size: 20px; margin: 0 0 6px; }
    rhythm and justified lines for paragraphs, numbered / lettered clauses, lists,
    quotes and article cards (headings keep their own scale and stay start-aligned).
    ============================================================ */
-#docBody { --md-lh: 2; line-height: var(--md-lh); }
+#docBody { --md-lh: 2; line-height: var(--md-lh);}
 #docBody p, #docBody li, #docBody blockquote, #docBody .num-p, #docBody .lit-p,
 #docBody .num-p-text, #docBody .lit-p-text, #docBody .article-card .art-text,
 #docBody .fold-body, #docBody .doc-summary {
@@ -2049,3 +2035,9 @@ h2.tool-title { font-size: 20px; margin: 0 0 6px; }
   content-visibility: auto;
   contain-intrinsic-size: auto 160px;
 }
+
+/* v1.6.58: non-blocking search progress */
+.sr-loading { display: flex; align-items: center; gap: 10px; padding: 18px 4px; color: var(--muted); font-size: 14px; }
+.sr-loading b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sr-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: srSpin .8s linear infinite; }
+@keyframes srSpin { to { transform: rotate(360deg); } }

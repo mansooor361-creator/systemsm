@@ -581,11 +581,13 @@ function bootDom() {
   });
   test('original document tab shows official PDF frame only — no text, no editing', () => {
     App.openDocument('sa-labor-law');
+    doc.querySelector('#centerTabs [data-tab=original]').click(); /* v1.6.58: filled when shown */
     const pane = doc.getElementById('docOriginal');
     assert(pane, 'original pane exists');
     assert(!pane.querySelector('.article-card'), 'no textual article cards in original tab');
     const hint = pane.querySelector('.hint');
     assert(hint && hint.textContent.length > 5, 'noOriginalPdf hint for sample docs without PDF');
+    doc.querySelector('#centerTabs [data-tab=props]').click();
     App.showView('home');
   });
 
@@ -2465,6 +2467,31 @@ function bootDom() {
     assert(opened === 'https://example.com/subscribe', 'opens the subscription page');
     App.settings.subscriptionUrl = '';
     window.daaix.openExternal = prev;
+  });
+
+  test('v1.6.58: large knowledge bases are searched in slices with progress, same ranking', async () => {
+    const sync = KB.search('نظام العمل').map(r => r.doc.id).join(',');
+    const asyncIds = (await KB.searchAsync('نظام العمل')).map(r => r.doc.id).join(',');
+    assert(sync === asyncIds, 'async ranking identical to sync');
+    const prev = App.ASYNC_SEARCH_DOCS;
+    App.ASYNC_SEARCH_DOCS = 0;
+    App._srCache = null;
+    App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
+    App.search('مكافأة نهاية الخدمة');
+    assert(doc.querySelector('#searchResults .sr-loading'), 'progress shown while searching');
+    await new Promise(r => setTimeout(r, 400));
+    assert(doc.querySelector('#searchResults .sr-item'), 'results rendered when ready');
+    App.ASYNC_SEARCH_DOCS = prev;
+  });
+  test('v1.6.58: side panes are filled only when shown', () => {
+    App.openDocument('sa-labor-law');
+    doc.getElementById('docPublication').innerHTML = '';
+    App.openDocument('sa-labor-law');
+    assert(!App._paneDone.pub, 'publication pane not built while hidden');
+    doc.querySelector('#centerTabs [data-tab=pub]').click();
+    assert(App._paneDone.pub && doc.getElementById('docPublication').textContent.length > 0, 'built on first view');
+    doc.querySelector('#centerTabs [data-tab=props]').click();
+    App.showView('home');
   });
 
   await runAll();
