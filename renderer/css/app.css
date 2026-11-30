@@ -2039,3 +2039,13 @@ h2.tool-title { font-size: 20px; margin: 0 0 6px; }
 #docBody .article-card .anum { font-size: calc(var(--md-base, 15.5px) + 1px); line-height: 1.7; }
 #docBody td, #docBody th { text-align: start; line-height: 1.8; }
 .account-area .account-subscribe { width: 100%; margin-bottom: 8px; }
+
+/* ============================================================
+   v1.6.58 — lighter rendering: the browser skips layout and paint of the parts of long
+   documents, result lists and chats that are off screen (no visual change).
+   ============================================================ */
+#docBody .article-card, #docBody details.deep-fold, #docBody .doc-sec,
+#searchResults .sr-item, .agent-log .chat-a, #docChatLog .chat-a, .rec-list .rec-item, .trn-list .trn-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}

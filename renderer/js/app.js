@@ -703,15 +703,29 @@ const App = {
     else { root.removeProperty('--text'); root.removeProperty('--paper-text'); }
   },
 
+  /* v1.6.58 (lighter UI): the settings lists (AI, knowledge bases, tools) are built only
+     when the settings page is shown — renderAll runs on many events (download, sync,
+     language, toggles) and used to rebuild hundreds of hidden settings elements each time */
   renderAll() {
     this.renderKbPicker();
     this.renderToolRail();
     this.renderFeed();
     this.renderAccount();
+    this._settingsDirty = true;
+    if (this.settingsVisible()) this.renderSettingsLists();
+    this.applyLangUi();
+  },
+
+  settingsVisible() {
+    const v = document.getElementById('view-settings');
+    return !!(v && !v.classList.contains('hidden'));
+  },
+
+  renderSettingsLists() {
+    this._settingsDirty = false;
     this.renderAiSettings();
     this.renderKbSettings();
     this.renderToolSettings();
-    this.applyLangUi();
   },
 
   applyLangUi() {
@@ -2290,6 +2304,7 @@ const App = {
     ['home', 'doc', 'agents', 'tools', 'notes', 'settings'].forEach(v => {
       document.getElementById('view-' + v).classList.toggle('hidden', v !== name);
     });
+    if (name === 'settings' && this._settingsDirty !== false) this.renderSettingsLists();
   },
 
   toast(msg) {
@@ -3179,7 +3194,8 @@ const App = {
     const el = document.getElementById('docStats');
     if (!el) return;
     const bodyEl = document.getElementById('docBody');
-    const txt = bodyEl ? (bodyEl.innerText || bodyEl.textContent || '').trim() : '';
+    /* v1.6.58: textContent (no forced layout of the whole document) instead of innerText */
+    const txt = bodyEl ? (bodyEl.textContent || '').trim() : '';
     const words = txt ? txt.split(/\s+/).length : 0;
     const chars = txt.replace(/\s+/g, '').length;
     el.textContent = words + ' ' + I18n.t('wordsCount') + ' \u00b7 ' + chars + ' ' + I18n.t('charsCount');
