@@ -27,6 +27,10 @@ function renderMarkdown(md) {
     e.preventDefault();
     if (window.daaix) window.daaix.openExternal(a.href);
   }));
+  div.querySelectorAll('a.wikilink').forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (typeof App !== 'undefined' && App.openWikiLink) App.openWikiLink(a.dataset.wiki, a.dataset.sec);
+  }));
   return div;
 }
 
@@ -36,9 +40,17 @@ function renderMarkdown(md) {
 function renderMdLines(lines) {
   let html = '', inList = false, buf = [];
 
+  /* v1.6.54: **bold** always renders (also "** text **" with inner spaces and __bold__);
+     [[Doc#Section]] wiki links become internal links to the document by title */
   const inline = (s) => esc(s)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g, (m, t, sec, alias) => {
+      const label = alias || (sec ? t.trim() + ' › ' + sec.trim() : t.trim());
+      const q = (v) => String(v || '').trim().replace(/"/g, '&quot;');
+      return `<a class="wikilink" href="#" data-wiki="${q(t)}" data-sec="${q(sec)}">${label}</a>`;
+    })
+    .replace(/\*\*\s*([^*\n]+?)\s*\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_\n]+?)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*\n]*?)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/\[(\d+)\]/g, '<span class="cite" data-cite="$1">[$1]</span>')
     .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" data-ext="1">$1</a>');
 
@@ -99,11 +111,11 @@ function renderMdLines(lines) {
       if (level <= 5) {
         html += `<h${level} id="${anchor}">${inline(htext)}</h${level}>`;
       } else {
-        /* deep heading (###### only): small heading, collapsed by default with expand state; fold ends at the next heading of level <= 5 */
+        /* v1.6.54: every ###### is its OWN collapsed fold — it ends at the next heading of
+           any level (including the next ######), so consecutive deep headings no longer nest */
         let j = i + 1;
         while (j < lines.length) {
-          const m2 = lines[j].match(/^#{1,6}\s*\S/);
-          if (m2 && m2[0].match(/^#+/)[0].length <= 5) break;
+          if (/^#{1,6}\s*\S/.test(lines[j])) break;
           j++;
         }
         const inner = renderMdLines(lines.slice(i + 1, j));
@@ -220,8 +232,8 @@ const Chat = {
       scopeIds = ids.size ? ids : new Set(['__none__']);
     }
     const llmOpts = { scopeDocIds: scopeIds };
-    const llm = (window.daaixSettings && window.daaixSettings.llm) || {};
-    if (llm.apiKey && llm.baseUrl) {
+    if (typeof Training !== 'undefined') query = Training.expandQuery(query);
+    if (Agents.activeLlm().ready) {
       const res = await Retrieval.llmAnswer(query, llmOpts);
       if (res) return res;
     }
@@ -256,6 +268,7 @@ const App = {
     KB.addDownloaded(downloaded);
     this._downloadedKbIds = new Set((downloaded || []).map(k => k.id));
     Retrieval.build();
+    if (typeof Training !== 'undefined') Training.load();
     /* v1.6.45: reopen the knowledge base the user had open last time */
     const lastKb = this.settings.currentKbId;
     this.currentKbId = lastKb && KB.kbs.some(k => k.id === lastKb) && this.kbIsOn(lastKb) ? lastKb : null;
@@ -615,6 +628,23 @@ const App = {
       set('setSecBg' + n, this.settings['secBg' + n]);
       set('setSecBg' + n + 'c', this.settings['secBg' + n], '#000000');
     }
+    this.markUnsetSwatches();
+  },
+
+  /* v1.6.50: a colour left empty (= default) shows as an empty swatch, not as black */
+  markUnsetSwatches() {
+    const pane = document.getElementById('setPaneReading');
+    if (!pane) return;
+    pane.querySelectorAll('.tt-pair, .hbg-row').forEach(g => {
+      const hex = g.querySelector('.hbg-hex');
+      const col = g.querySelector('input[type=color]');
+      if (hex && col) col.classList.toggle('unset', !hex.value.trim());
+    });
+    if (!pane._swatchBound) {
+      pane._swatchBound = true;
+      pane.addEventListener('input', () => this.markUnsetSwatches());
+      pane.addEventListener('change', () => setTimeout(() => this.markUnsetSwatches(), 0));
+    }
   },
 
   /* wrap the content that follows each heading of level n (until the next
@@ -673,15 +703,29 @@ const App = {
     else { root.removeProperty('--text'); root.removeProperty('--paper-text'); }
   },
 
+  /* v1.6.58 (lighter UI): the settings lists (AI, knowledge bases, tools) are built only
+     when the settings page is shown — renderAll runs on many events (download, sync,
+     language, toggles) and used to rebuild hundreds of hidden settings elements each time */
   renderAll() {
     this.renderKbPicker();
     this.renderToolRail();
     this.renderFeed();
     this.renderAccount();
+    this._settingsDirty = true;
+    if (this.settingsVisible()) this.renderSettingsLists();
+    this.applyLangUi();
+  },
+
+  settingsVisible() {
+    const v = document.getElementById('view-settings');
+    return !!(v && !v.classList.contains('hidden'));
+  },
+
+  renderSettingsLists() {
+    this._settingsDirty = false;
     this.renderAiSettings();
     this.renderKbSettings();
     this.renderToolSettings();
-    this.applyLangUi();
   },
 
   applyLangUi() {
@@ -728,15 +772,14 @@ const App = {
       window.daaix.openExternal('https://smartk-ai.com/');
     };
     document.getElementById('globalSearch').addEventListener('input', () => {
-      /* v1.6.44: NO live popup while typing. The only live refresh happens when
-         the current page IS already the results page — then the in-page list
-         refines itself with every character (no history push, no popup). */
+      /* v1.6.56: results are shown ONLY on Enter — typing no longer re-runs the search on
+         every character (that re-sorted thousands of results while the words were still
+         incomplete). On the results page a hint shows that Enter applies the new text. */
       const t = this.tabs.find(x => x.id === this.activeTab);
-      const tip = t && t.hist && t.hist[t.hIdx];
-      if (t && t.kind === 'search') {
-        const v = document.getElementById('globalSearch').value.trim();
-        if (v.length >= 2) { t.query = v; if (tip && tip.kind === 'search') tip.query = v; this.search(v); }
-      }
+      const hint = document.getElementById('srEnterHint');
+      if (!hint) return;
+      const v = document.getElementById('globalSearch').value.trim();
+      hint.classList.toggle('hidden', !(t && t.kind === 'search' && v.length >= 2 && v !== (this._lastQuery || '')));
     });
     document.getElementById('globalSearch').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -745,6 +788,9 @@ const App = {
         e.preventDefault();
         const q = document.getElementById('globalSearch').value.trim();
         if (q.length < 2) return;
+        const t = this.tabs.find(x => x.id === this.activeTab);
+        const tip = t && t.hist && t.hist[t.hIdx];
+        if (t && t.kind === 'search' && tip && tip.kind === 'search' && tip.query === q) { this.search(q); return; }
         this.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: q });
       }
     });
@@ -784,10 +830,26 @@ const App = {
     document.getElementById('drawerOverlay').classList.add('hidden');
   },
 
+  /* v1.6.57: subscription page on the website — set the address here (or in the
+     settings key «subscriptionUrl») once the page is live */
+  SUBSCRIBE_URL: '',
+
+  openSubscription() {
+    const url = String(this.settings.subscriptionUrl || this.SUBSCRIBE_URL || '').trim();
+    if (/^https:\/\//i.test(url)) window.daaix.openExternal(url);
+    else this.toast(I18n.t('subscribeSoon'));
+  },
+
   renderAccount() {
     const area = document.getElementById('accountArea');
     const acc = this.settings.account;
     area.innerHTML = '';
+    const sub = document.createElement('button');
+    sub.className = 'primary account-subscribe';
+    sub.id = 'btnSubscribe';
+    sub.textContent = I18n.t('subscribe');
+    sub.onclick = () => this.openSubscription();
+    area.appendChild(sub);
     if (acc && acc.email) {
       const p = document.createElement('p');
       p.className = 'account-email';
@@ -995,10 +1057,11 @@ const App = {
   renderKbSettings() {
     const list = document.getElementById('kbSettingsList');
     if (!list) return;
+    if (typeof ApiConnectors !== 'undefined') ApiConnectors.renderSaved();
     list.innerHTML = '';
     KB.kbs.forEach(kb => {
       const name = kb.name[I18n.lang] || kb.name.ar || kb.id;
-      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : kb.source === 'github' ? 'GitHub' : I18n.t('kbSourceApi');
+      const src = kb.source === 'local' ? I18n.t('kbSourceFolder') : kb.source === 'github' ? 'GitHub' : kb.source === 'api-connector' ? I18n.t('kbSourceApiConn') : I18n.t('kbSourceApi');
       const row = document.createElement('div');
       row.className = 'set-card';
       row.innerHTML = `
@@ -1074,22 +1137,35 @@ const App = {
     if (!list) return;
     const q = (document.getElementById('setToolSearch').value || '').trim().toLowerCase();
     list.innerHTML = '';
-    Tools.list()
-      .filter(t => !q || t.label.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q))
-      .forEach(t => {
+    /* v1.6.54: tidy tool list — grouped by category (one heading per group instead of a
+       chip glued to every name), no decorative glyphs, name / description / switch only */
+    const L = (ar, en) => I18n.lang === 'en' ? en : ar;
+    const groups = [
+      { id: 'legal', title: L('أدوات قانونية', 'Legal tools'), cats: ['legal', 'free', 'paid'] },
+      { id: 'ai', title: L('أدوات الذكاء الاصطناعي', 'AI tools'), cats: ['ai'] },
+      { id: 'hub', title: L('صندوق الأدوات القانونية', 'Legal toolbox'), cats: ['hub'] }
+    ].concat((typeof PRO_CATS !== 'undefined' ? PRO_CATS : []).map(c => ({ id: c.id, title: L(c.ar, c.en), cats: [c.id] })));
+    const tools = Tools.list().filter(t => !q || t.label.toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q));
+    const placed = new Set();
+    groups.forEach(g => {
+      const items = tools.filter(t => g.cats.includes(t.cat) && !placed.has(t.id));
+      if (!items.length) return;
+      const sec = document.createElement('div');
+      sec.className = 'tool-set-group';
+      sec.innerHTML = `<div class="tsg-title">${esc(g.title)}<span class="tsg-count">${items.length}</span></div>`;
+      const grid = document.createElement('div');
+      grid.className = 'tsg-grid';
+      items.forEach(t => {
+        placed.add(t.id);
         const row = document.createElement('div');
-        row.className = 'set-card';
+        row.className = 'set-card tool-set-card';
+        row.dataset.tool = t.id;
         row.innerHTML = `
-          <div class="sc-head">
-            <span class="sr-icon">${t.icon}</span>
-            <div class="sr-main">
-              <div class="sr-name">${esc(t.label)} <span class="cat-chip ${t.cat}">${esc(I18n.t('cat_' + t.cat))}</span></div>
-              <div class="sr-desc">${esc(t.desc || '')}</div>
-            </div>
+          <div class="tsc-main">
+            <div class="tsc-name">${esc(t.label)}</div>
+            <div class="tsc-desc">${esc(t.desc || '')}</div>
           </div>
-          <div class="sc-foot">
-            <label class="switch"><input type="checkbox" ${this.toolIsOn(t.id) ? 'checked' : ''} /><span class="sl"></span></label>
-          </div>`;
+          <label class="switch"><input type="checkbox" ${this.toolIsOn(t.id) ? 'checked' : ''} /><span class="sl"></span></label>`;
         row.querySelector('input').onchange = async (e) => {
           this.settings.toolEnabled[t.id] = e.target.checked;
           await window.daaix.settingsSet({ toolEnabled: this.settings.toolEnabled });
@@ -1097,8 +1173,32 @@ const App = {
           this.renderToolRail();
           this.toast(`${e.target.checked ? I18n.t('toolOn') : I18n.t('toolOff')} \u2014 ${t.label}`);
         };
-        list.appendChild(row);
+        grid.appendChild(row);
       });
+      sec.appendChild(grid);
+      list.appendChild(sec);
+    });
+    const rest = tools.filter(t => !placed.has(t.id));
+    if (rest.length) {
+      const sec = document.createElement('div');
+      sec.className = 'tool-set-group';
+      const grid = document.createElement('div');
+      grid.className = 'tsg-grid';
+      rest.forEach(t => {
+        const row = document.createElement('div');
+        row.className = 'set-card tool-set-card';
+        row.innerHTML = `<div class="tsc-main"><div class="tsc-name">${esc(t.label)}</div><div class="tsc-desc">${esc(t.desc || '')}</div></div>
+          <label class="switch"><input type="checkbox" ${this.toolIsOn(t.id) ? 'checked' : ''} /><span class="sl"></span></label>`;
+        row.querySelector('input').onchange = async (e) => {
+          this.settings.toolEnabled[t.id] = e.target.checked;
+          await window.daaix.settingsSet({ toolEnabled: this.settings.toolEnabled });
+          Tools.renderMenu(); this.renderToolRail();
+        };
+        grid.appendChild(row);
+      });
+      sec.appendChild(grid);
+      list.appendChild(sec);
+    }
     if (!list.children.length) list.innerHTML = `<p class="hint">\u2014</p>`;
   },
 
@@ -1106,7 +1206,8 @@ const App = {
     const wrap = document.getElementById('toolRail');
     if (!wrap) return;
     wrap.innerHTML = '';
-    Tools.list().filter(t => this.toolIsOn(t.id)).forEach(t => {
+    /* v1.6.53: professional tools live in the Legal toolbox; only its button joins the rail */
+    Tools.list().filter(t => this.toolIsOn(t.id) && (!t.pro || t.rail)).forEach(t => {
       const b = document.createElement('button');
       b.className = 'rail-btn tool-rail-btn mono';
       b.title = t.label;
@@ -1118,7 +1219,7 @@ const App = {
 
   /* v1.6.42: Obsidian-style settings — sidebar categories on the start side (right in RTL),
      detail area beside them; the chosen category is persisted like an opened tool. */
-  setNavPanes: ['settings', 'reading', 'updates', 'kbs', 'tools', 'ai'],
+  setNavPanes: ['settings', 'reading', 'updates', 'kbs', 'tools', 'ai', 'training', 'records'],
 
   applySettingsNav(id) {
     document.querySelectorAll('#setTabs .set-tab').forEach(b => b.classList.toggle('active', b.dataset.set === id));
@@ -1126,6 +1227,17 @@ const App = {
       const pane = document.getElementById('setPane' + p.charAt(0).toUpperCase() + p.slice(1));
       if (pane) pane.classList.toggle('hidden', p !== id);
     });
+    if (id === 'reading') this.markUnsetSwatches();
+    /* v1.6.54: agent training centre and records of studies / projects */
+    if (id === 'training' && typeof Training !== 'undefined') Training.renderPane(document.getElementById('trainingRoot'));
+    if (id === 'records' && typeof Records !== 'undefined') Records.renderPane(document.getElementById('recordsRoot'));
+  },
+
+  openSettingsPane(id) {
+    this.openTab({ kind: 'settings' });
+    this.applySettingsNav(id);
+    this.settings.settingsNav = id;
+    if (window.daaix && window.daaix.settingsSet) window.daaix.settingsSet({ settingsNav: id });
   },
 
   bindSettingsTabs() {
@@ -1216,6 +1328,10 @@ const App = {
     if (this.currentDocId) this.openDocument(this.currentDocId);
     if (Tools.active) Tools.render(Tools.active);
     if (Agents.current) { Agents.renderMenu(); Agents.render(); }
+    /* v1.6.51: every settings list follows the new language at once */
+    if (document.getElementById('providerList')) this.renderAiSettings();
+    this.renderKbSettings();
+    this.renderToolSettings();
   },
 
   bindViews() {
@@ -1234,6 +1350,8 @@ const App = {
     document.getElementById('btnDeleteNote').onclick = () => Notes.remove();
 
     document.getElementById('btnEditDoc').onclick = () => this.toggleEdit();
+    const trBtn = document.getElementById('btnTranslateDoc');
+    if (trBtn) trBtn.onclick = () => this.toggleTranslation();
     document.getElementById('btnTocCollapse').onclick = () => {
       this.tocCollapsed = !this.tocCollapsed;
       const b = document.getElementById('btnTocCollapse');
@@ -1275,6 +1393,15 @@ const App = {
     };
     this.bindKbProgress();
 
+    /* v1.6.52: legal data API connector builder */
+    const acBtn = document.getElementById('btnKbSourceApiConn');
+    if (acBtn) acBtn.onclick = async () => {
+      const panel = document.getElementById('kbApiConnPanel');
+      const show = panel.classList.contains('hidden');
+      ['kbGithubPanel', 'kbCloudPanel', 'kbPlatformPanel'].forEach(id => { const p = document.getElementById(id); if (p) p.classList.add('hidden'); });
+      panel.classList.toggle('hidden', !show);
+      if (show) await ApiConnectors.renderPanel();
+    };
     document.getElementById('btnKbAddApi').onclick = async () => {
       const status = document.getElementById('kbAddStatus');
       const url = document.getElementById('setKbApiUrl').value.trim();
@@ -1389,6 +1516,8 @@ const App = {
         },
         connectors: this.readConnectors(),
         providers: this.readProviders(),
+        deliberation: this.readDelibSettings(),
+        translator: this.readTranslatorSettings(),
         activeProvider: (document.querySelector('input[name=activeProvider]:checked') || {}).value || ''
       };
       this.settings = await window.daaix.settingsSet(patch);
@@ -1520,8 +1649,8 @@ const App = {
     const llm = skill.model ? Object.assign({}, llmBase, { model: skill.model }) : llmBase;
     const brief = skill.instructions ? (skill.instructions + '\n\n' + selText) : selText;
     let result;
-    if (llm.apiKey && llm.baseUrl) {
-      result = await Agents.llmRun(agent, { message: brief }, brief, kbRes, []);
+    if (llm.ready) {
+      result = await Agents.llmRun(agent, { message: brief }, brief, kbRes, [], llm);
     } else {
       result = Agents.extractiveRun(agent, { message: brief }, kbRes, []);
     }
@@ -1529,8 +1658,12 @@ const App = {
     clearInterval(tick);
     fill.style.width = '100%';
     stage.textContent = I18n.t('runDone');
-    this._skillResult = result.markdown || '';
-    setTimeout(() => this.showRunResult(result.markdown || ''), 250);
+    /* v1.6.54: organised result with verified sources at the end */
+    const finMd = (typeof AIQ !== 'undefined') ? AIQ.finalize(result.markdown || '', result.citations || []).md : (result.markdown || '');
+    result.markdown = finMd;
+    if (typeof Records !== 'undefined') Records.add({ kind: 'skill', title: (skill.name || skill.id || '') + ' — ' + selText.slice(0, 80), question: selText.slice(0, 800), markdown: finMd, agent: skill.agent || '', skill: skill.id || '', provider: llm.ready ? llm.providerId : 'extractive', model: llm.ready ? llm.model : '', sources: (result.citations || []).map(c => ({ docId: c.docId, docTitle: c.docTitle, articleNum: c.articleNum || '' })) });
+    this._skillResult = finMd;
+    setTimeout(() => this.showRunResult(finMd), 250);
     return result;
   },
 
@@ -1628,21 +1761,38 @@ const App = {
         id: p.id, name: p.name, baseUrl: p.baseUrl || '', model: p.model || '', apiKey: '', enabled: true
       }));
     }
-    const active = this.settings.activeProvider || '';
+    /* v1.6.48: model names retired by the providers move to current ones */
+    const RETIRED = { 'claude-sonnet-4': 'claude-sonnet-5-5', 'gemini-2.0-flash': 'gemini-2.5-flash' };
+    this.settings.providers.forEach(p => { if (RETIRED[p.model]) p.model = RETIRED[p.model]; });
+    const active = this.settings.activeProvider || 'claude';
     list.innerHTML = '';
     this.settings.providers.forEach((p) => {
       const name = p.name.en || p.name.ar;
       const row = document.createElement('div');
       row.className = 'settings-row provider-row';
+      row.dataset.id = p.id;
+      const keyPh = p.hasKey ? I18n.t('keySaved') : I18n.t('apiKey');
       row.innerHTML = `
         <label class="check-item prov-active" title="${esc(I18n.t('activeProvider'))}"><input type="radio" name="activeProvider" value="${esc(p.id)}" ${active === p.id ? 'checked' : ''} /></label>
         <div class="sr-main">
-          <div class="sr-name">${esc(name)}</div>
+          <div class="sr-name">${esc(name)}${p.hasKey ? ' <span class="key-ok mono" title="' + esc(I18n.t('keySaved')) + '">\u2713</span>' : ''}</div>
           <input type="url" data-p="baseUrl" placeholder="https://api.example.com/v1" value="${esc(p.baseUrl || '')}" />
-          <input type="password" data-p="apiKey" placeholder="${esc(I18n.t('apiKey'))}" value="${esc(p.apiKey || '')}" autocomplete="off" />
-          <input type="text" data-p="model" placeholder="${esc(I18n.t('model'))}" value="${esc(p.model || '')}" />
+          <div class="key-line">
+            <input type="password" data-p="apiKey" placeholder="${esc(keyPh)}" value="" autocomplete="off" />
+            ${p.hasKey ? `<button type="button" class="ghost-btn key-clear" title="${esc(I18n.t('keyClear'))}">\u2715</button>` : ''}
+          </div>
+          <input type="text" data-p="model" list="modelPresets" placeholder="${esc(I18n.t('model'))}" value="${esc(p.model || '')}" />
         </div>
         <label class="switch"><input type="checkbox" data-p="enabled" ${p.enabled !== false ? 'checked' : ''} /><span class="sl"></span></label>`;
+      const clr = row.querySelector('.key-clear');
+      if (clr) clr.onclick = async () => {
+        await window.daaix.llmClearKey(p.id);
+        this.settings = await window.daaix.settingsGet();
+        window.daaixSettings = this.settings;
+        this.renderProviderList();
+        this.renderDelibSettings();
+        this.toast(I18n.t('keyCleared'));
+      };
       list.appendChild(row);
     });
   },
@@ -1664,8 +1814,50 @@ const App = {
     });
   },
 
+  /* v1.6.48: who takes part in an agent deliberation, and on which provider */
+  renderDelibSettings() {
+    const box = document.getElementById('delibSettings');
+    if (!box || typeof Deliberation === 'undefined') return;
+    const cfg = Deliberation.config();
+    const provs = this.settings.providers || [];
+    const lang = I18n.lang === 'en' ? 'en' : 'ar';
+    box.innerHTML = '';
+    Deliberation.roles().forEach(r => {
+      const row = document.createElement('div');
+      row.className = 'settings-row delib-row';
+      row.dataset.role = r.id;
+      const opts = provs.map(p => `<option value="${esc(p.id)}" ${cfg.assign[r.id] === p.id ? 'selected' : ''}>${esc(p.name[lang] || p.name.en || p.id)}${p.hasKey ? '' : ' \u2014 \u2026'}</option>`).join('');
+      row.title = r.brief[lang];
+      row.innerHTML = `<span class="sr-icon mono">${r.icon}</span>
+        <div class="sr-main"><div class="sr-name">${esc(r.name[lang])}</div></div>
+        <select data-d="provider">${opts}</select>
+        ${r.id === 'chair' ? '' : `<label class="switch" title="${esc(I18n.t('delibMember'))}"><input type="checkbox" data-d="enabled" ${cfg.enabled[r.id] ? 'checked' : ''} /><span class="sl"></span></label>`}`;
+      box.appendChild(row);
+    });
+    const rounds = document.createElement('div');
+    rounds.className = 'settings-row delib-rounds';
+    rounds.innerHTML = `<div class="sr-main"><div class="sr-name">${esc(I18n.t('delibRounds'))}</div></div>
+      <select id="delibRounds">${[1, 2, 3].map(n => `<option value="${n}" ${cfg.rounds === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    box.appendChild(rounds);
+  },
+
+  readDelibSettings() {
+    const box = document.getElementById('delibSettings');
+    if (!box) return this.settings.deliberation;
+    const roles = {}, enabled = {};
+    box.querySelectorAll('.delib-row').forEach(row => {
+      roles[row.dataset.role] = row.querySelector('[data-d=provider]').value;
+      const en = row.querySelector('[data-d=enabled]');
+      enabled[row.dataset.role] = en ? en.checked : true;
+    });
+    const r = document.getElementById('delibRounds');
+    return { roles, enabled, rounds: r ? parseInt(r.value, 10) : 2 };
+  },
+
   renderAiSettings() {
     this.renderProviderList();
+    this.renderDelibSettings();
+    this.renderTranslatorSettings();
     const agentList = document.getElementById('agentSettingsList');
     if (agentList) {
       agentList.innerHTML = '';
@@ -1678,14 +1870,27 @@ const App = {
     const skillList = document.getElementById('skillList');
     skillList.innerHTML = '';
     const hiddenBuiltins = this.settings.hiddenBuiltinSkills || [];
-    Agents.skills().filter(sk => !hiddenBuiltins.includes(sk.id)).forEach(sk => {
-      const label = sk.label.en;
-      const desc = sk.desc.en || sk.desc.ar;
-      const prompt = sk.prompt.en || sk.prompt.ar;
+    /* v1.6.49: legal skills grouped by category, labels in the interface language */
+    const lang = I18n.lang === 'en' ? 'en' : 'ar';
+    const cats = typeof SKILL_CATEGORIES !== 'undefined' ? SKILL_CATEGORIES : [{ id: undefined, icon: '', label: { ar: '', en: '' } }];
+    cats.forEach(cat => {
+      const list = Agents.skills().filter(sk => !hiddenBuiltins.includes(sk.id) && (cat.id === undefined || sk.cat === cat.id));
+      if (!list.length) return;
+      if (cat.id) {
+        const h = document.createElement('div');
+        h.className = 'skill-cat-head';
+        h.innerHTML = `<span class="mono">${cat.icon}</span> ${esc(cat.label[lang])}`;
+        skillList.appendChild(h);
+      }
+      list.forEach(sk => {
+      const label = sk.label[lang] || sk.label.en;
+      const desc = (sk.desc && (sk.desc[lang] || sk.desc.en)) || '';
+      const prompt = typeof skillInstructions === 'function' ? skillInstructions(sk, lang) : (sk.prompt.en || sk.prompt.ar);
       const row = document.createElement('div');
       row.className = 'cmd-item';
+      row.dataset.skill = sk.id;
       row.innerHTML = `
-        <span class="cmd-icon">${sk.icon}</span>
+        <span class="cmd-icon mono">${esc(sk.icon)}</span>
         <div class="cmd-main">
           <div class="cmd-name">@ ${esc(label)}</div>
           <div class="cmd-desc">${esc(desc)}</div>
@@ -1695,13 +1900,14 @@ const App = {
         <button class="ghost-btn skill-hide" title="${esc(I18n.t('hideSkill'))}">\u2715</button>`;
       row.querySelector('.cmd-run').onclick = () => {
         Agents.open(sk.agent);
-        document.getElementById('agentInput').value = '@' + sk.label.en + ' ' + prompt;
-        document.getElementById('agentInput').focus();
+        const full = Agents.skillById(sk.id);
+        if (full) Agents.pickSkill(full);
       };
+      if (sk.special) row.querySelector('.skill-edit').classList.add('hidden');
       row.querySelector('.skill-edit').onclick = () => {
         this._editingSkillId = null;
         this.fillSkillBuilder({
-          name: sk.label.en,
+          name: label,
           agent: sk.agent,
           model: '',
           description: desc,
@@ -1715,11 +1921,15 @@ const App = {
         this.renderAiSettings();
       };
       skillList.appendChild(row);
+      });
     });
 
     /* v1.6.31: OCR engine lives with the agents — settings here, not inside the tool body */
+    const oldOcr = document.getElementById('ocrSettingsSec');
+    if (oldOcr) oldOcr.remove(); /* v1.6.51: re-rendering (e.g. a language switch) replaces it instead of adding a copy */
     const ocrSec = document.createElement('div');
     ocrSec.className = 'cmd-item';
+    ocrSec.id = 'ocrSettingsSec';
     const curOcrId = this.settings.ocrAgentId || '';
     const ocrAgentOpts = Agents.list().map(a => `<option value="agent:${esc(a.id)}"${curOcrId === ('agent:' + a.id) ? ' selected' : ''}>${esc(a.icon + ' ' + ((I18n.lang === 'ar') ? a.label.ar : a.label.en))}</option>`).join('');
     const ocrSkillOpts = Agents.allSkills().filter(sk => sk.model).map(sk => `<option value="sk:${esc(sk.id)}"${curOcrId === ('sk:' + sk.id) ? ' selected' : ''}>\u2728 ${esc(sk.name)} \u2014 ${esc(sk.model)}</option>`).join('');
@@ -1937,9 +2147,11 @@ const App = {
     document.getElementById('setUpdateUrl').value = this.settings.updateUrl || '';
     const llm = this.settings.llm || {};
     document.getElementById('setLlmUrl').value = llm.baseUrl || '';
-    document.getElementById('setLlmKey').value = llm.apiKey || '';
+    document.getElementById('setLlmKey').value = '';
+    document.getElementById('setLlmKey').placeholder = llm.hasKey ? I18n.t('keySaved') : '';
     document.getElementById('setLlmModel').value = llm.model || '';
     this.renderProviderList();
+    this.renderDelibSettings();
     this.renderConnectors();
   },
 
@@ -2092,6 +2304,7 @@ const App = {
     ['home', 'doc', 'agents', 'tools', 'notes', 'settings'].forEach(v => {
       document.getElementById('view-' + v).classList.toggle('hidden', v !== name);
     });
+    if (name === 'settings' && this._settingsDirty !== false) this.renderSettingsLists();
   },
 
   toast(msg) {
@@ -2167,6 +2380,7 @@ const App = {
 
   /* ---------- search: textual + semantic modes, detailed result cards ---------- */
   searchMode: 'text',
+  ASYNC_SEARCH_DOCS: 800,
   searchCat: 'all',
   searchKb: 'all',
 
@@ -2214,7 +2428,28 @@ const App = {
        then narrows by knowledge base and by document type, each with its count */
     const enabled = new Set(KB.kbs.filter(k => this.kbIsOn(k.id)).map(k => k.id));
     const scope = { kbIds: enabled };
-    const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
+    /* v1.6.57: the same search (filter chips, knowledge-base switch, back ‹) reuses the
+       ranked list instead of searching every document again */
+    const key = [this.searchMode, query, [...enabled].sort().join(','), KB._gen || 0].join('\u0001');
+    let all;
+    if (this._srCache && this._srCache.key === key) all = this._srCache.all;
+    else if (this.searchMode !== 'semantic' && KB.index.length > this.ASYNC_SEARCH_DOCS) {
+      /* v1.6.58: large knowledge bases are searched in slices — the window stays responsive
+         and shows progress; the page renders when the ranked list is ready */
+      const token = this._srToken = (this._srToken || 0) + 1;
+      box.innerHTML = `<div class="sr-loading"><span class="sr-spin"></span>${esc(I18n.t('srSearching'))} <b id="srProg">0%</b></div>`;
+      KB.searchAsync(query, 2000, scope, (d, t) => {
+        const el = document.getElementById('srProg');
+        if (el) el.textContent = Math.min(99, Math.round(d / (t || 1) * 100)) + '%';
+      }).then(res => {
+        if (token !== this._srToken) return;
+        this._srCache = { key, all: res };
+        this.search(query);
+      });
+      return;
+    } else all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
+    this._srToken = (this._srToken || 0) + 1;
+    this._srCache = { key, all };
     this._srTotal = (all && all.total != null) ? all.total : all.length;
     if (!this.searchKb || (this.searchKb !== 'all' && !all.some(r => r.doc.kbId === this.searchKb))) this.searchKb = 'all';
     const inKb = this.searchKb === 'all' ? all : all.filter(r => r.doc.kbId === this.searchKb);
@@ -2247,7 +2482,8 @@ const App = {
         `<button class="sr-cat sr-kb ${this.searchKb === id ? 'active' : ''}" data-kb="${esc(id)}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>` : ''}
       <div class="sr-cats">${cats.map(([c, label, n]) =>
         `<button class="sr-cat ${this.searchCat === c ? 'active' : ''}" data-cat="${c}">${esc(label)} <span class="sr-cat-n">${n}</span></button>`).join('')}</div>
-      <div class="sr-count">${results.length} ${I18n.t('docsMatched')} \u00b7 ${matchCount(results)} ${I18n.t('matchesFound')}</div>`;
+      <div class="sr-count">${results.length} ${I18n.t('docsMatched')} \u00b7 ${matchCount(results)} ${I18n.t('matchesFound')}</div>
+      <div id="srEnterHint" class="sr-enter-hint hidden">${esc(I18n.t('srEnterHint'))}</div>`;
     head.querySelectorAll('.sr-cat[data-cat]').forEach(b => {
       b.onclick = () => { this.searchCat = b.dataset.cat; this.search(q); };
     });
@@ -2285,12 +2521,19 @@ const App = {
        then partial matches (tiers 1-2 / 3-4 / 5-6 from KB.search) */
     const moreBefore = box.querySelector('.sr-more');
     results.slice(from, to).forEach(r => {
-      const g = r.tier == null ? null : (r.tier <= 2 ? 'title' : r.tier <= 4 ? 'content' : 'partial');
+      /* v1.6.56: finer groups — exact title, title containing the text (least added first),
+         title with all the words, then content headings, content text, content words, partial */
+      const g = r.rank != null
+        ? ({ 1: 'srGrpExact', 2: 'srGrpTitlePhrase', 3: 'srGrpTitlePhrase', 4: 'srGrpTitleWords', 5: 'srGrpHeading', 6: 'srGrpBody', 7: 'srGrpBodyWords' })[r.rank] || 'srGroupPartial'
+        : (r.tier == null ? null : (r.tier <= 2 ? 'srGroupTitle' : r.tier <= 4 ? 'srGroupContent' : 'srGroupPartial'));
       if (g && g !== this._srGroup) {
         this._srGroup = g;
         const h = document.createElement('div');
         h.className = 'sr-group';
-        h.textContent = I18n.t(g === 'title' ? 'srGroupTitle' : g === 'content' ? 'srGroupContent' : 'srGroupPartial');
+        const cnt = results.filter(x => (x.rank != null
+          ? (({ 1: 'srGrpExact', 2: 'srGrpTitlePhrase', 3: 'srGrpTitlePhrase', 4: 'srGrpTitleWords', 5: 'srGrpHeading', 6: 'srGrpBody', 7: 'srGrpBodyWords' })[x.rank] || 'srGroupPartial')
+          : null) === g).length;
+        h.innerHTML = `${esc(I18n.t(g))}${r.rank != null ? ` <span class="sr-group-n">${cnt}</span>` : ''}`;
         box.insertBefore(h, moreBefore);
       }
       box.insertBefore(this.buildSearchItem(r), moreBefore);
@@ -2349,6 +2592,7 @@ const App = {
         document.querySelectorAll('#centerTabs .ctab').forEach(b => b.classList.toggle('active', b === btn));
         ['props', 'original', 'pub'].forEach(t =>
           document.getElementById('pane' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== btn.dataset.tab));
+        this.fillPane(btn.dataset.tab);
       };
     });
     document.querySelectorAll('#rightTabs .rtab').forEach(btn => {
@@ -2356,6 +2600,7 @@ const App = {
         document.querySelectorAll('#rightTabs .rtab').forEach(b => b.classList.toggle('active', b === btn));
         ['amend', 'rulings', 'relations', 'chat'].forEach(t =>
           document.getElementById('rpane' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== btn.dataset.tab));
+        this.fillPane(btn.dataset.tab);
         if (btn.dataset.tab !== 'chat' && document.body.classList.contains('chat-expanded')) {
           document.body.classList.remove('chat-expanded'); this.applyColumnWidths();
           const ex = document.getElementById('docChatExpand');
@@ -2416,25 +2661,40 @@ const App = {
         (kb.documents || []).forEach(d => ids.add(d.id));
       }
     });
+    /* v1.6.48: "/مداولة <issue>" here too — the open document and the chips are searched first */
+    if (typeof Deliberation !== 'undefined' && Deliberation.isCommand(q)) {
+      Agents.stopRequested = false;
+      const r = await Deliberation.run(q, log, { scopeIds: ids });
+      const box = log.lastElementChild;
+      if (box && r && r.markdown && box.classList.contains('delib')) {
+        const save = document.createElement('button');
+        save.className = 'act-icon mono';
+        save.title = I18n.t('importToNotes');
+        save.textContent = '\u2935';
+        save.onclick = async () => { await window.daaix.notesSave({ id: 'deliberation-' + Date.now(), markdown: r.markdown }); this.toast(I18n.t('noteSaved') + ' \u2713'); };
+        const acts = document.createElement('div');
+        acts.className = 'answer-actions';
+        acts.appendChild(save);
+        box.appendChild(acts);
+      }
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
     const res = await Chat.answer(q, { scopeDocIds: ids });
     const aEl = document.createElement('div');
     aEl.className = 'chat-a';
     if (!res.passages || !res.passages.length) {
       aEl.appendChild(renderMarkdown(`> [!WARNING]\n> ${res.answer}`));
+    } else if (typeof AIQ !== 'undefined') {
+      /* v1.6.54: organised answer + verified sources at the end */
+      const fin = AIQ.finalize(res.answer, res.passages);
+      aEl.appendChild(renderMarkdown(fin.body));
+      Agents.wireCites(aEl, res.passages);
+      if (fin.list.items.length) aEl.appendChild(AIQ.renderSources(fin.list));
+      if (typeof Records !== 'undefined') Records.add({ kind: 'chat', title: q, question: q, markdown: fin.md, agent: 'reader-chat', provider: res.mode, sources: res.passages.map(p => ({ docId: p.docId, docTitle: p.docTitle, articleNum: p.articleNum || '' })) });
     } else {
       aEl.appendChild(renderMarkdown(res.answer));
       Agents.wireCites(aEl, res.passages);
-    }
-    if (res.passages && res.passages.length) {
-      const cites = document.createElement('div');
-      cites.className = 'chat-cites';
-      res.passages.forEach(p => {
-        const a = document.createElement('a');
-        a.textContent = p.docTitle + (p.articleNum ? ' (' + p.articleNum + ')' : '');
-        a.onclick = () => this.navInTab({ kind: 'doc', docId: p.docId });
-        cites.appendChild(a);
-      });
-      aEl.appendChild(cites);
     }
     log.appendChild(aEl);
     log.scrollTop = log.scrollHeight;
@@ -2644,6 +2904,41 @@ const App = {
     this.openTab({ kind: 'doc', docId: id }, forceNew ? { forceNew: true } : undefined);
   },
 
+  /* v1.6.54: [[Title#Section]] — open the document whose title matches, then jump to
+     the heading / article whose text matches the section */
+  findDocByTitle(title) {
+    const n = (s) => KB.normChars ? KB.normChars(String(s || '')).replace(/\s+/g, ' ').trim() : String(s || '').trim();
+    const want = n(title);
+    if (!want) return null;
+    const docs = [];
+    (KB.kbs || []).forEach(kb => (kb.documents || []).forEach(d => docs.push(d)));
+    const titles = (d) => [d.title && d.title.ar, d.title && d.title.en, typeof d.title === 'string' ? d.title : ''].filter(Boolean).map(n);
+    return docs.find(d => titles(d).some(t => t === want)) ||
+      docs.find(d => titles(d).some(t => t.startsWith(want) || want.startsWith(t))) ||
+      docs.find(d => titles(d).some(t => t.includes(want))) || null;
+  },
+
+  openWikiLink(title, section) {
+    const doc = this.findDocByTitle(title);
+    if (!doc) { this.toast && this.toast(I18n.t('wikiNotFound') + ': ' + title); return; }
+    this.openDocument(doc.id);
+    if (!section) return;
+    const n = (s) => (KB.normChars ? KB.normChars(String(s || '')) : String(s || '')).replace(/\s+/g, ' ').trim();
+    const want = n(section);
+    setTimeout(() => {
+      const body = document.getElementById('docBody');
+      if (!body) return;
+      const cands = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6,.anum')];
+      const el = cands.find(h => n(h.textContent) === want) || cands.find(h => n(h.textContent).includes(want));
+      if (!el) return;
+      let p = el.closest('details');
+      while (p) { p.open = true; p = p.parentElement && p.parentElement.closest('details'); }
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      el.classList.add('flash-hit');
+      setTimeout(() => el.classList.remove('flash-hit'), 1800);
+    }, 120);
+  },
+
 
 
   /* v1.6.36: resizable columns (Obsidian-style drag splitters) */
@@ -2723,7 +3018,7 @@ const App = {
         ${infoRow(I18n.t('issueToolNo'), doc.issueTool ? doc.issueTool.number : doc.number)}
         ${infoRow(I18n.t('legislativeStatus'), I18n.t('status_' + (doc.status || 'in_force')))}
         ${infoRow(I18n.t('issueTool'), doc.issueTool ? (doc.issueTool.tool || doc.issueTool.ar || doc.issueTool) : (doc.issuer ? (doc.issuer[I18n.lang] || doc.issuer.ar || doc.issuer.en) : '—'))}
-        ${infoRow(I18n.t('issueToolDate'), doc.issueTool ? doc.issueTool.date : doc.date)}
+        ${infoRow(I18n.t('issueToolDate'), this.fmtDate(doc.issueTool ? doc.issueTool.date : doc.date))}
       </div>`;
 
     const paper = document.getElementById('docPaper');
@@ -2744,23 +3039,183 @@ const App = {
       this.fillDocContent(bodyEl, doc);
     }
 
-    this.renderOriginal(doc);
-    this.renderPublication(doc);
-    this.renderRightAmend(doc);
-    this.renderRightRulings(doc);
-    this.renderRightRelations(doc);
+    /* v1.6.58 (lighter): side panes are filled only when visible — the original-PDF
+       viewer, the publication pane and the right-rail panels used to be built for every
+       document opened even when hidden (the PDF iframe loaded the whole file each time) */
+    this._paneDoc = doc;
+    this._paneDone = {};
+    this.fillVisiblePanes();
     document.getElementById('docChatLog').innerHTML = '';
 
     this.buildToc();
     this.updateDocStats();
     document.getElementById('editBanner').classList.add('hidden');
+    this.resetTranslationUi(id);
+  },
+
+  /* v1.6.51: Hijri suffix follows the interface language (هـ in Arabic, AH in English) */
+  fmtDate(v) {
+    if (!v || I18n.lang !== 'en') return v;
+    return String(v).replace(/\s*\u0647\u0640/g, ' AH').replace(/(\d)\s*\u0645(?![\u0600-\u06FF])/g, '$1 AD');
+  },
+
+  /* ---------- v1.6.51: document translation to English ---------- */
+  resetTranslationUi(docId) {
+    this.trShowing = false;
+    if (this.trBusy) this.trStop = true;
+    const banner = document.getElementById('trBanner');
+    if (banner) { banner.classList.add('hidden'); banner.innerHTML = ''; }
+    const btn = document.getElementById('btnTranslateDoc');
+    if (!btn) return;
+    btn.classList.remove('busy', 'has-tr', 'showing');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtn');
+    if (window.daaix.trGet && docId) {
+      window.daaix.trGet(docId).then(rec => {
+        if (this.currentDocId !== docId) return;
+        const doc = KB.get(docId);
+        if (rec && doc && rec.hash === Translator.hash(Translator.sourceMarkdown(doc))) {
+          btn.classList.add('has-tr');
+          /* in the English interface a saved translation opens by itself */
+          if (I18n.lang === 'en' && !this.editing && !localStorage.getItem('daaix-edit-' + docId)) this.showTranslation(doc, rec);
+        }
+      });
+    }
+  },
+
+  async toggleTranslation() {
+    const id = this.currentDocId;
+    const doc = id && KB.get(id);
+    if (!doc) return;
+    if (this.trBusy) { this.trStop = true; return; }
+    if (this.editing) { this.toast(I18n.t('trEditing')); return; }
+    if (this.trShowing) { this.showOriginalText(doc); return; }
+    const hash = Translator.hash(Translator.sourceMarkdown(doc));
+    const cached = window.daaix.trGet ? await window.daaix.trGet(id) : null;
+    if (cached && cached.hash === hash) { this.showTranslation(doc, cached); return; }
+    await this.runTranslation(doc);
+  },
+
+  async runTranslation(doc) {
+    const btn = document.getElementById('btnTranslateDoc');
+    const banner = document.getElementById('trBanner');
+    if (!Translator.target(Translator.config())) {
+      banner.classList.remove('hidden');
+      banner.innerHTML = `<span class="tr-msg warn">${esc(I18n.t('trNoProvider'))}</span>`;
+      return;
+    }
+    this.trBusy = true;
+    this.trStop = false;
+    btn.classList.add('busy');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtnStop');
+    banner.classList.remove('hidden');
+    const docId = doc.id;
+    const progress = (i, n) => {
+      if (this.currentDocId !== docId) return;
+      const pct = n ? Math.round((i / n) * 100) : 0;
+      banner.innerHTML = `<span class="tr-msg">${esc(I18n.t('trWorking'))} ${Math.min(i + 1, n)} ${esc(I18n.t('trOf'))} ${n}</span><span class="tr-bar"><span style="width:${pct}%"></span></span>`;
+    };
+    try {
+      const rec = await Translator.translate(doc, progress, () => this.trStop || this.currentDocId !== docId);
+      if (window.daaix.trSave) await window.daaix.trSave(docId, rec);
+      rec.at = new Date().toISOString();
+      this.trBusy = false;
+      btn.classList.remove('busy');
+      if (this.currentDocId === docId) { btn.classList.add('has-tr'); this.showTranslation(doc, rec); }
+    } catch (e) {
+      this.trBusy = false;
+      btn.classList.remove('busy');
+      if (this.currentDocId !== docId) return;
+      document.getElementById('trBtnLabel').textContent = I18n.t('trBtn');
+      const msg = e.code === 'stopped' ? I18n.t('trStopped') : e.code === 'no-provider' ? I18n.t('trNoProvider')
+        : I18n.t('trFailed') + (e.info && e.info.status ? ' (HTTP ' + e.info.status + ')' : e.message ? ' (' + e.message + ')' : '');
+      banner.innerHTML = `<span class="tr-msg warn">${esc(msg)}</span>`;
+    }
+  },
+
+  showTranslation(doc, rec) {
+    const bodyEl = document.getElementById('docBody');
+    bodyEl.innerHTML = '';
+    bodyEl.appendChild(renderMarkdown(rec.md));
+    this.wrapReadingSections(bodyEl);
+    bodyEl.dir = 'ltr';
+    bodyEl.classList.add('is-translation');
+    const h1 = document.querySelector('#docHeader h1');
+    const m = /^#\s+(.+)$/m.exec(rec.md);
+    if (h1 && m) { if (!h1.dataset.orig) h1.dataset.orig = h1.textContent; h1.textContent = m[1].trim(); h1.dir = 'ltr'; }
+    this.trShowing = true;
+    const btn = document.getElementById('btnTranslateDoc');
+    btn.classList.add('showing');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtnOriginal');
+    const banner = document.getElementById('trBanner');
+    const when = rec.at ? String(rec.at).slice(0, 10) : '';
+    const prov = (window.daaixSettings.providers || []).find(p => p.id === rec.provider);
+    const provName = prov ? (prov.name[I18n.lang] || prov.name.en || prov.id) : (rec.provider || '');
+    banner.classList.remove('hidden');
+    banner.innerHTML = `<span class="tr-msg"><b>EN</b> ${esc(I18n.t('trDoneNote'))} <span class="tr-meta">${esc([provName, rec.model, when].filter(Boolean).join(' \u00b7 '))}</span></span>
+      <span class="tr-actions"><button class="ghost-btn" id="trBtnOrig">${esc(I18n.t('trShowOriginal'))}</button><button class="ghost-btn" id="trBtnRedo">${esc(I18n.t('trRetranslate'))}</button></span>`;
+    document.getElementById('trBtnOrig').onclick = () => this.showOriginalText(doc);
+    document.getElementById('trBtnRedo').onclick = () => this.runTranslation(doc);
+    this.buildToc();
+    this.updateDocStats();
+  },
+
+  showOriginalText(doc) {
+    const bodyEl = document.getElementById('docBody');
+    bodyEl.innerHTML = '';
+    bodyEl.classList.remove('is-translation');
+    const overlay = localStorage.getItem('daaix-edit-' + doc.id);
+    if (overlay) bodyEl.innerHTML = overlay;
+    else this.fillDocContent(bodyEl, doc);
+    this.trShowing = false;
+    const h1 = document.querySelector('#docHeader h1');
+    if (h1 && h1.dataset.orig) { h1.textContent = h1.dataset.orig; delete h1.dataset.orig; h1.removeAttribute('dir'); }
+    const btn = document.getElementById('btnTranslateDoc');
+    btn.classList.remove('showing');
+    document.getElementById('trBtnLabel').textContent = I18n.t('trBtn');
+    const banner = document.getElementById('trBanner');
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    this.buildToc();
+    this.updateDocStats();
+  },
+
+  /* v1.6.51: translator settings (Settings → Agents) */
+  renderTranslatorSettings() {
+    const box = document.getElementById('trSettings');
+    if (!box || typeof Translator === 'undefined') return;
+    const cfg = Object.assign({ agent: 'consultant', provider: '', model: '', instructions: '' }, this.settings.translator || {});
+    const lang = I18n.lang === 'en' ? 'en' : 'ar';
+    const agents = (typeof AGENTS !== 'undefined' ? AGENTS : []);
+    const provs = this.settings.providers || [];
+    box.innerHTML = `
+      <div class="tr-grid">
+        <label><span>${esc(I18n.t('trAgent'))}</span><select id="trAgent">${agents.map(a => `<option value="${esc(a.id)}" ${cfg.agent === a.id ? 'selected' : ''}>${esc(a.label[lang] || a.label.en)}</option>`).join('')}</select></label>
+        <label><span>${esc(I18n.t('trProvider'))}</span><select id="trProvider"><option value="">${esc(I18n.t('trProviderActive'))}</option>${provs.map(p => `<option value="${esc(p.id)}" ${cfg.provider === p.id ? 'selected' : ''}>${esc(p.name[lang] || p.name.en || p.id)}${p.hasKey ? '' : ' \u2014 \u2026'}</option>`).join('')}</select></label>
+        <label><span>${esc(I18n.t('trModel'))}</span><input id="trModel" type="text" list="modelPresets" dir="ltr" placeholder="${esc(I18n.t('trModelPh'))}" value="${esc(cfg.model || '')}" /></label>
+      </div>
+      <label class="tr-instr"><span>${esc(I18n.t('trInstr'))}</span><textarea id="trInstr" dir="ltr" rows="9">${esc(cfg.instructions || TR_DEFAULT_INSTRUCTIONS)}</textarea></label>
+      <div class="tr-foot"><button type="button" class="ghost-btn" id="trInstrReset">${esc(I18n.t('trInstrReset'))}</button></div>`;
+    document.getElementById('trInstrReset').onclick = () => { document.getElementById('trInstr').value = TR_DEFAULT_INSTRUCTIONS; };
+  },
+
+  readTranslatorSettings() {
+    const a = document.getElementById('trAgent');
+    if (!a) return this.settings.translator;
+    const instr = document.getElementById('trInstr').value.trim();
+    return {
+      agent: a.value,
+      provider: document.getElementById('trProvider').value,
+      model: document.getElementById('trModel').value.trim(),
+      instructions: instr === TR_DEFAULT_INSTRUCTIONS ? '' : instr
+    };
   },
 
   updateDocStats() {
     const el = document.getElementById('docStats');
     if (!el) return;
     const bodyEl = document.getElementById('docBody');
-    const txt = bodyEl ? (bodyEl.innerText || bodyEl.textContent || '').trim() : '';
+    /* v1.6.58: textContent (no forced layout of the whole document) instead of innerText */
+    const txt = bodyEl ? (bodyEl.textContent || '').trim() : '';
     const words = txt ? txt.split(/\s+/).length : 0;
     const chars = txt.replace(/\s+/g, '').length;
     el.textContent = words + ' ' + I18n.t('wordsCount') + ' \u00b7 ' + chars + ' ' + I18n.t('charsCount');
@@ -2779,7 +3234,8 @@ const App = {
         const aTitle = a.title ? (a.title[I18n.lang] || a.title.ar || a.title.en || '') : '';
         const card = document.createElement('div');
         card.className = 'article-card';
-        card.innerHTML = `<div class="anum">${esc(a.num || '')}${aTitle ? ' — ' + esc(aTitle) : ''}</div><div>${esc(a.text || '')}</div>`;
+        card.innerHTML = `<div class="anum">${esc(a.num || '')}${aTitle ? ' — ' + esc(aTitle) : ''}</div><div class="doc-body art-text">${renderMdLines(String(a.text || '').split('\n'))}</div>`;
+        card.querySelectorAll('a.wikilink').forEach(l => l.addEventListener('click', (e) => { e.preventDefault(); this.openWikiLink(l.dataset.wiki, l.dataset.sec); }));
         bodyEl.appendChild(card);
         amends.filter(m => String(m.article) === String(a.num)).forEach(m => {
           const note = document.createElement('div');
@@ -2794,6 +3250,25 @@ const App = {
     /* v1.6.46: the text follows the document's own language — an Arabic document reads
        right-to-left even in the English interface, and an English one left-to-right */
     bodyEl.dir = this.textIsRtl(doc.body || (doc.title && (doc.title.ar || doc.title.en)) || '') ? 'rtl' : 'ltr';
+  },
+
+  fillPane(tab) {
+    const doc = this._paneDoc;
+    if (!doc || (this._paneDone && this._paneDone[tab])) return;
+    this._paneDone = this._paneDone || {};
+    this._paneDone[tab] = true;
+    if (tab === 'original') this.renderOriginal(doc);
+    else if (tab === 'pub') this.renderPublication(doc);
+    else if (tab === 'amend') this.renderRightAmend(doc);
+    else if (tab === 'rulings') this.renderRightRulings(doc);
+    else if (tab === 'relations') this.renderRightRelations(doc);
+  },
+
+  fillVisiblePanes() {
+    const c = document.querySelector('#centerTabs .ctab.active');
+    if (c) this.fillPane(c.dataset.tab);
+    const r = document.querySelector('#rightTabs .rtab.active');
+    if (r) this.fillPane(r.dataset.tab);
   },
 
   renderOriginal(doc) {
@@ -2882,7 +3357,7 @@ const App = {
       item.className = 'ver-item';
       item.innerHTML = `
         <div class="v">${I18n.t('version')} ${v.version}</div>
-        <div class="d">${I18n.t('fromTo')}: ${esc(v.date || '—')} ${next ? '→ ' + esc(next.date) : '→ ∞'}</div>
+        <div class="d">${I18n.t('fromTo')}: ${esc(this.fmtDate(v.date) || '—')} ${next ? '→ ' + esc(this.fmtDate(next.date)) : '→ ∞'}</div>
         <div class="c">${esc(v.change ? (v.change[I18n.lang] || v.change.ar || v.change.en || '') : '')}</div>
         ${v.by ? `<div class="d">${esc(v.by)}</div>` : ''}`;
       vWrap.appendChild(item);

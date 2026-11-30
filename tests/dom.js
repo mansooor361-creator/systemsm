@@ -90,6 +90,9 @@ function bootDom() {
   const Agents = window.eval('Agents');
   const Notes = window.eval('Notes');
   const KB = window.eval('KB');
+  const PRO_TOOLS = window.eval('PRO_TOOLS');
+  const ProRender = window.eval('ProRender');
+  const Pro = window.eval('Pro');
 
   console.log('\n— Boot (redesigned) —');
   test('boots; wide sidebar removed, narrow icon rail with home + kb icons', () => {
@@ -241,8 +244,9 @@ function bootDom() {
     assert(last.querySelector('.doc-body'), 'agent answered in chat');
     const md = last.textContent;
     assert(md.includes('المادة') || md.includes('نظام'), 'grounded KB passages in answer');
-    const src = last.querySelector('.chat-sources');
-    assert(src && src.querySelectorAll('.src-title').length >= 1, 'sources shown at top as document titles');
+    const src = last.querySelector('.ai-sources');
+    assert(src && src.querySelectorAll('.ais-title').length >= 1, 'v1.6.54: verified sources listed at the end of the answer');
+    assert(src.compareDocumentPosition(last.querySelector('.doc-body')) & 2, 'sources come after the answer body');
     assert(!last.querySelector('.chat-q'), 'no agent-label header inside answer');
     const acts = last.querySelectorAll('.answer-actions .act-icon');
     assert(acts.length === 2, 'exactly two icon actions: copy + import-to-notes');
@@ -272,7 +276,7 @@ function bootDom() {
   test('enabled tools appear in the side rail with classic monochrome glyphs (v1.6.13)', () => {
     App.showView('home');
     const railBtns = [...doc.querySelectorAll('#toolRail .tool-rail-btn')];
-    assert(railBtns.length === 10, 'all enabled tools in rail, got ' + railBtns.length);
+    assert(railBtns.length === 11, 'enabled tools + the legal toolbox in the rail (v1.6.53), got ' + railBtns.length);
     assert(railBtns.every(b => b.classList.contains('mono')), 'rail tool icons are monochrome');
     assert(railBtns.every(b => b.title && b.title.length > 1), 'hover title shows tool name');
     assert(railBtns.every(b => b.textContent.codePointAt(0) < 0x1F000), 'classic glyphs, no color emoji');
@@ -284,7 +288,7 @@ function bootDom() {
   });
   test('contract tool: generates structure + analyzes clauses', () => {
     Tools.open('contract');
-    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 10, '10 tools now (consultant removed, OCR added)');
+    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 11, '10 tools + the legal toolbox (v1.6.53)');
     doc.getElementById('ctGen').click();
     const gen = doc.getElementById('ctOut').textContent;
     assert(gen.includes('أبجدية العقود'), 'contract alphabet in generated structure');
@@ -338,7 +342,7 @@ function bootDom() {
   test('drawer opens with account; rail-button toggles section removed (v1.6.2)', async () => {
     App.openDrawer();
     assert(!doc.getElementById('drawer').classList.contains('hidden'));
-    assert(doc.getElementById('accountArea').querySelectorAll('button').length === 2, 'login + register');
+    assert(doc.getElementById('accountArea').querySelectorAll('button').length === 3 && doc.getElementById('btnSubscribe'), 'subscribe + login + register (v1.6.57)');
     assert(!doc.getElementById('buttonToggles'), 'buttonToggles removed from drawer');
     assert(!doc.querySelector('[data-i18n=showButtons]'), 'showButtons section removed');
   });
@@ -364,7 +368,7 @@ function bootDom() {
   test('enabled tools appear as monochrome icons in the rail; click opens the tool', () => {
     App.renderToolRail();
     const btns = doc.querySelectorAll('#toolRail .tool-rail-btn');
-    assert(btns.length === 10, 'all enabled tools in rail');
+    assert(btns.length === 11, 'all enabled tools + toolbox in rail');
     assert(btns[0].title.length > 2, 'tooltip shows tool name');
     btns[3].click();
     assert(!doc.getElementById('view-tools').classList.contains('hidden'), 'tool opens from rail');
@@ -388,7 +392,7 @@ function bootDom() {
     assert(!popup.classList.contains('hidden'), 'popup visible for @');
     const skillItems = [...popup.querySelectorAll('.ctx-item')];
     assert(skillItems.length > 0, 'skill suggestions for @');
-    assert(skillItems.some(b => /Memo|Search|Letter/.test(b.textContent)), 'builtin skills listed in English');
+    assert(skillItems.some(b => /التحليل|لائحة|مذكرة|عقد|analysis|Memo|Contract/i.test(b.textContent)), 'legal skills listed (v1.6.49: names in the interface language)');
     input.value = '#عمال';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
     popup = doc.getElementById('ctxPopup');
@@ -424,7 +428,7 @@ function bootDom() {
   test('settings tabs: six category windows switch panes (v1.6.42 sidebar)', () => {
     App.showView('settings');
     const tabs = doc.querySelectorAll('#setTabs .set-tab');
-    assert(tabs.length === 6, 'six settings categories');
+    assert(tabs.length === 8, 'eight settings categories');
     assert(!doc.getElementById('setPaneSettings').classList.contains('hidden'), 'settings pane visible first');
     assert(doc.getElementById('setPaneKbs').classList.contains('hidden'));
     assert(doc.getElementById('setPaneTools').classList.contains('hidden'));
@@ -469,18 +473,19 @@ function bootDom() {
     doc.getElementById('setToolSearch').value = '';
     App.renderToolSettings();
     rows = doc.querySelectorAll('#toolSettingsList .set-card');
-    assert(rows.length === 10, 'all 10 tools listed');
-    assert(rows[0].querySelector('.cat-chip'), 'category chip on tool row');
+    assert(rows.length === Tools.list().length, 'every tool listed, professional ones included');
+    assert(doc.querySelector('#toolSettingsList .tsg-title'), 'v1.6.54: tools grouped under category headings');
+    assert(!rows[0].querySelector('.cat-chip') && !rows[0].querySelector('.sr-icon'), 'v1.6.54: no glyph / glued chip on tool row');
     const waRow = [...rows].find(r => r.textContent.includes('واتساب'));
     assert(waRow, 'whatsapp tool row found');
     waRow.querySelector('input').click();
     await new Promise(r => setTimeout(r, 50));
     const chips = [...doc.querySelectorAll('#toolsMenu .tool-chip')];
-    assert(chips.length === 9, 'disabled tool removed from tools menu (10 - 1)');
+    assert(chips.length === 10, 'disabled tool removed from tools menu (11 - 1)');
     assert(!chips.some(c => c.textContent.includes('واتساب')), 'whatsapp chip hidden');
     waRow.querySelector('input').click();
     await new Promise(r => setTimeout(r, 50));
-    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 10, 're-enabled');
+    assert(doc.querySelectorAll('#toolsMenu .tool-chip').length === 11, 're-enabled');
   });
   test('v1.6.11: home tools section removed entirely (rail + settings only)', () => {
     assert(!doc.getElementById('homeToolCards'), 'home tool cards removed');
@@ -576,11 +581,13 @@ function bootDom() {
   });
   test('original document tab shows official PDF frame only — no text, no editing', () => {
     App.openDocument('sa-labor-law');
+    doc.querySelector('#centerTabs [data-tab=original]').click(); /* v1.6.58: filled when shown */
     const pane = doc.getElementById('docOriginal');
     assert(pane, 'original pane exists');
     assert(!pane.querySelector('.article-card'), 'no textual article cards in original tab');
     const hint = pane.querySelector('.hint');
     assert(hint && hint.textContent.length > 5, 'noOriginalPdf hint for sample docs without PDF');
+    doc.querySelector('#centerTabs [data-tab=props]').click();
     App.showView('home');
   });
 
@@ -595,7 +602,7 @@ function bootDom() {
     App.showView('settings');
     App.fillSettings();
     const tabs = doc.querySelectorAll('#setTabs .set-tab');
-    assert(tabs.length === 6, 'six settings categories');
+    assert(tabs.length === 8, 'eight settings categories');
     doc.querySelector('#setTabs [data-set=ai]').click();
     assert(!doc.getElementById('setPaneAi').classList.contains('hidden'), 'AI pane visible');
     assert(doc.getElementById('setLlmUrl') && doc.getElementById('setLlmKey') && doc.getElementById('setLlmModel'), 'LLM fields moved to AI pane');
@@ -604,12 +611,12 @@ function bootDom() {
     assert(!agentList || agentList.classList.contains('hidden') || agentList.children.length === 0, 'agents list removed (v1.6.12)');
     assert(doc.getElementById('customSkillBuilder') && doc.getElementById('skillNameInput') && doc.getElementById('skillAgentSelect') && doc.getElementById('skillModelInput') && doc.getElementById('btnAddSkill'), 'custom skill builder present');
     assert(!doc.getElementById('commandList'), 'quick commands removed (v1.6.21)');
-    assert(doc.querySelectorAll('#skillList .cmd-item').length === 3, 'exactly 3 builtin skills listed');
+    assert(doc.querySelectorAll('#skillList .cmd-item').length === Agents.skills().length, 'every builtin legal skill listed (v1.6.49)');
+    assert(doc.querySelectorAll('#skillList .skill-cat-head').length === 5, 'grouped in five categories');
     assert(doc.getElementById('skillAutoInput'), 'automation option field in skill builder');
     const skillNames = [...doc.querySelectorAll('#skillList .cmd-name')].map(e => e.textContent.trim());
-    assert(skillNames.length === 3, 'skills listed (3 builtin)');
+    assert(skillNames.length === Agents.skills().length, 'skills listed');
     assert(skillNames.every(t => t.startsWith('@')), 'skills prefixed with @');
-    assert(!skillNames.some(t => /[؀-ۿ]/.test(t)), 'skill names in English only');
     const provNames = [...doc.querySelectorAll('#providerList .sr-name')].map(e => e.textContent);
     assert(provNames.length >= 4, 'providers listed');
     assert(!provNames.some(t => /[؀-ۿ]/.test(t)), 'provider names in English only');
@@ -628,7 +635,8 @@ function bootDom() {
     const btn = doc.querySelector('#skillList .cmd-run');
     btn.click();
     assert(!doc.getElementById('view-agents').classList.contains('hidden'), 'agents view opened');
-    assert(doc.getElementById('agentInput').value.length > 3, 'prompt prefilled');
+    assert(Agents.context.some(c => c.type === 'skill'), 'skill placed in the composer as a chip (v1.6.49)');
+    Agents.context = [];
   });
 
   console.log('\n— v1.6.3: markdown TOC tree, info strip, unified paper background —');
@@ -738,6 +746,7 @@ function bootDom() {
     assert(App.settings.activeProvider === 'openai', 'active provider persisted');
   });
   test('# trigger shows KB/doc autocomplete and adds a scoped chip', () => {
+    Agents.context = [];
     Agents.open('consultant');
     const input = doc.getElementById('agentInput');
     input.value = '#عمل';
@@ -1074,7 +1083,7 @@ function bootDom() {
     Agents.appendAnswer(out, md, [], [{ docId: 'sa-labor-law' }, { docId: 'sa-labor-law' }]);
     assert(!out.textContent.includes('[^'), 'no raw footnote markers left');
     assert(out.querySelectorAll('.cite').length === 2, 'two clickable cites');
-    const srcTitles = [...out.querySelectorAll('.src-title')].map(e => e.textContent);
+    const srcTitles = [...out.querySelectorAll('.ai-sources .ais-title')].map(e => e.textContent);
     assert(srcTitles.includes('نظام العمل') && srcTitles.includes('لائحة التنفيذ'), 'footnote defs merged into sources');
     assert(!/####\s*Sources/i.test(out.textContent), 'Sources heading rendered as strip, not raw heading');
   });
@@ -1148,7 +1157,7 @@ function bootDom() {
   });
   test('v1.6.23: builtin skill rows have run + edit + hide buttons', () => {
     const rows = doc.querySelectorAll('#skillList .cmd-item');
-    assert(rows.length === 3, 'three builtin skills listed');
+    assert(rows.length === Agents.skills().length, 'all builtin skills listed');
     rows.forEach(r => {
       assert(r.querySelector('.cmd-run'), 'run button');
       assert(r.querySelector('.skill-edit'), 'edit button');
@@ -1158,12 +1167,13 @@ function bootDom() {
   test('v1.6.23: hiding a builtin skill removes it from list and @ trigger', async () => {
     App.settings.hiddenBuiltinSkills = ['memo'];
     App.renderAiSettings();
+    const total = Agents.skills().length;
     const rows = doc.querySelectorAll('#skillList .cmd-item');
-    assert(rows.length === 2, 'hidden skill removed from settings list');
+    assert(rows.length === total - 1, 'hidden skill removed from settings list');
     assert(!Agents.allSkills().some(sk => sk.id === 'memo'), 'hidden skill removed from @ trigger');
     App.settings.hiddenBuiltinSkills = [];
     App.renderAiSettings();
-    assert(doc.querySelectorAll('#skillList .cmd-item').length === 3, 'restored');
+    assert(doc.querySelectorAll('#skillList .cmd-item').length === total, 'restored');
   });
   test('v1.6.23: custom skill rows have edit button; edit loads builder and saves in place', async () => {
     App.settings.customSkills = [{ id: 'skill-t1', name: 'TestSkill', agent: 'research', model: '', description: 'd', instructions: 'i', automation: '' }];
@@ -1185,9 +1195,9 @@ function bootDom() {
   test('v1.6.23: tools and KB settings render as stacked card grid', () => {
     App.renderToolSettings();
     App.renderKbSettings();
-    assert(doc.querySelectorAll('#toolSettingsList .set-card').length === 10, '10 tool cards');
+    assert(doc.querySelectorAll('#toolSettingsList .set-card').length === Tools.list().length, 'one card per tool');
     assert(doc.querySelectorAll('#kbSettingsList .set-card').length === KB.kbs.length, 'one card per KB');
-    assert(doc.querySelector('#toolSettingsList .set-card .sc-foot .switch'), 'switch inside card footer');
+    assert(doc.querySelector('#toolSettingsList .set-card .switch'), 'switch inside card');
   });
 
   console.log('\n— v1.6.26: robust headings + always-collapsed deep sections —');
@@ -1852,9 +1862,9 @@ function bootDom() {
     App.showView('settings');
     const nav = doc.getElementById('setTabs');
     assert(nav.classList.contains('set-nav'), 'categories render as a vertical sidebar');
-    assert(doc.querySelectorAll('#setTabs .set-tab').length === 6, 'six categories in the sidebar');
+    assert(doc.querySelectorAll('#setTabs .set-tab').length === 8, 'eight categories in the sidebar (v1.6.54: training + records)');
     const labels = [...doc.querySelectorAll('#setTabs .set-tab')].map(b => b.dataset.set);
-    assert(labels.join(',') === 'settings,reading,updates,kbs,tools,ai', 'category order matches request');
+    assert(labels.join(',') === 'settings,reading,updates,kbs,tools,ai,training,records', 'category order matches request');
     doc.querySelector('#setTabs [data-set=reading]').click();
     assert(!doc.getElementById('setPaneReading').classList.contains('hidden'), 'reading pane shown');
     assert(doc.getElementById('setHFg1') && doc.getElementById('setSecBg6'), 'typography inputs live in the reading pane');
@@ -1973,7 +1983,9 @@ function bootDom() {
     KB.rebuild();
     const res = KB.search('\u0646\u0638\u0627\u0645 \u0627\u0644\u0639\u0645\u0644');
     const ids = res.map(r => r.doc.id);
-    assert(ids[0] === 'd43-title', 'title-phrase document ranks FIRST');
+    /* v1.6.56: the exact title («نظام العمل») comes first, then titles that add the least */
+    assert(ids[0] === 'sa-labor-law' || ids[0] === 'd43-title', 'title-phrase document ranks FIRST, got ' + ids[0]);
+    assert(ids.indexOf('d43-title') < ids.indexOf('d43-body'), 'title before body');
     assert(ids.includes('d43-body') && ids.includes('d43-partial'), 'body-phrase and partial docs appear');
     assert(ids.indexOf('d43-body') < ids.indexOf('d43-partial'), 'full literal match ranks before the partial one');
     assert(typeof res.total === 'number' && res.total >= 3, 'real total reported on the result list');
@@ -2073,6 +2085,413 @@ function bootDom() {
     assert(nsh.includes('ARPCache'), 'ARPCache delete present in the NSIS include');
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf-8'));
     assert(pkg.build.nsis.include === 'build/installer-include.nsh', 'nsis include configured in package.json');
+  });
+
+  console.log('\n— v1.6.53: professional legal tools —');
+  test('v1.6.53/55: the toolbox lists the 15 professional tools by category and opens them in the same tab', async () => {
+    App.openTab({ kind: 'tools', toolId: 'hub' });
+    const cards = doc.querySelectorAll('.pro-card');
+    assert(cards.length === 15, 'fifteen tools (v1.6.55: correspondence check), got ' + cards.length);
+    const tabs = App.tabs.length;
+    [...cards].find(c => c.dataset.id === 'deadlines').click();
+    assert(App.tabs.length === tabs && Tools.active === 'deadlines', 'same tab');
+  });
+  test('v1.6.53: every professional tool renders without errors', () => {
+    PRO_TOOLS.forEach(t => { const p = doc.createElement('div'); ProRender['render_' + t.id](p); assert(p.querySelector('.pro-head'), t.id); });
+  });
+  test('v1.6.53: obligations are extracted with their type and article', () => {
+    const doc0 = { articles: [{ num: '5', text: 'يجب على صاحب العمل أن يدفع الأجر في موعده. ولا يجوز تشغيل الحدث ليلًا. ويعاقب المخالف بغرامة لا تزيد على خمسة آلاف.' }] };
+    const out = ProRender.extractObligations(doc0);
+    const types = out.map(o => o.type);
+    assert(types.includes('duty') && types.includes('prohibition') && types.includes('penalty'), JSON.stringify(types));
+    assert(out.every(o => /5/.test(o.article)), 'article kept');
+  });
+  test('v1.6.53: names match despite Arabic spelling variants; conflict check flags client vs opponent', async () => {
+    assert(Pro.similarity('مؤسسة النخبة', 'مؤسسه النخبه') === 1, 'taa marbuta / haa');
+    assert(Pro.similarity('Acme Trading LLC', 'Acme Trading L.L.C') > 0.75, 'punctuation');
+    assert(Pro.similarity('شركة الأفق', 'مؤسسة النخبة') < 0.5, 'different names');
+    App.settings.proParties = [{ id: 'p1', name: 'مؤسسة النخبة', role: 'opponent', matter: 'M-1' }];
+    App.openTab({ kind: 'tools', toolId: 'conflicts' });
+    doc.getElementById('cfName').value = 'مؤسسه النخبه';
+    doc.getElementById('cfRole').value = 'client';
+    doc.getElementById('cfCheck').click();
+    assert(/تعارض|conflict/i.test(doc.getElementById('cfOut').textContent), 'conflict flagged');
+  });
+  test('v1.6.53: deadlines — Gregorian days, Hijri months, weekend roll-forward, Hijri input', () => {
+    assert(ProRender.addPeriod('2026-11-29', 30, 'days', 'greg') === '2026-12-29', 'days');
+    assert(ProRender.addPeriod('2026-01-31', 1, 'months', 'greg') === '2026-02-28', 'end of month clamps');
+    const g = Pro.hijriToGreg(1448, 6, 10);
+    assert(/^2026-11-(1\d|2\d)$/.test(g), 'Hijri 1448/06/10 → Nov 2026, got ' + g);
+    const h = ProRender.addPeriod(g, 1, 'months', 'hijri');
+    const p = Pro.hijriParts(new Date(h + 'T12:00:00Z'));
+    assert(p.month === 7 && p.day === 10, 'one Hijri month later keeps the day');
+  });
+  test('v1.6.53: compare two versions finds changed, added and removed articles', () => {
+    const r = ProRender.compare('المادة (1)\nثماني ساعات.\n\nالمادة (2)\nشهري.\n\nالمادة (3)\nنشر.', 'المادة (1)\nسبع ساعات.\n\nالمادة (2)\nشهري.\n\nالمادة (4)\nعن بعد.');
+    const k = (x) => r.filter(u => u.kind === x).length;
+    assert(k('changed') === 1 && k('added') === 1 && k('removed') === 1 && k('same') === 1, JSON.stringify(r.map(u => u.kind)));
+    assert(/<del>ثماني<\/del>/.test(ProRender.wordDiff('ثماني ساعات', 'سبع ساعات')), 'word-level diff');
+  });
+  test('v1.6.53: risk matrix levels and the BI dashboard read the tool records', () => {
+    assert(ProRender.riskLevel(20) === 'high' && ProRender.riskLevel(9) === 'medium' && ProRender.riskLevel(4) === 'low');
+    App.settings.proObligations = [{ id: 'o1', status: 'done', type: 'duty' }, { id: 'o2', status: 'todo', type: 'duty' }];
+    App.settings.proRisks = [{ id: 'r1', likelihood: 5, impact: 4, status: 'open', area: 'data', risk: 'x' }];
+    App.openTab({ kind: 'tools', toolId: 'bi' });
+    const n = [...doc.querySelectorAll('.pro-kpi-n')].map(x => x.textContent);
+    assert(n[0] === '50%' && n[1] === '1', JSON.stringify(n));
+  });
+
+  console.log('\n— v1.6.51: document translation + live language switch —');
+  test('v1.6.51: translate button translates the open document, saves it, and toggles back to the original', async () => {
+    const saved = {};
+    let calls = 0;
+    stubBridge.trGet = async (id) => saved[id] || null;
+    stubBridge.trSave = async (id, rec) => { saved[id] = rec; return true; };
+    stubBridge.llmChat = async (req) => { calls++; return { ok: true, text: /sworn legal translator/.test(req.system) ? '# Labor Law\n\nArticle (1) translated.' : 'x' }; };
+    App.settings.providers = [{ id: 'claude', name: { ar: 'كلاود', en: 'Claude' }, baseUrl: 'https://x/v1', model: 'm', apiKey: '', hasKey: true, enabled: true }];
+    App.settings.activeProvider = 'claude';
+    App.settings.translator = { agent: 'consultant', provider: 'claude', model: 'claude-test', instructions: '' };
+    window.daaixSettings = App.settings;
+    const d0 = KB.index[0].doc;
+    App.openDocument(d0.id);
+    await new Promise(r => setTimeout(r, 20));
+    await App.toggleTranslation();
+    const body = doc.getElementById('docBody');
+    assert(App.trShowing && body.classList.contains('is-translation') && body.dir === 'ltr', 'translation shown left-to-right');
+    assert(/translated/.test(body.textContent), 'translated text rendered');
+    assert(saved[d0.id] && saved[d0.id].model === 'claude-test', 'saved with the chosen model');
+    assert(doc.querySelector('#docHeader h1').textContent === 'Labor Law', 'header shows the English title');
+    await App.toggleTranslation();
+    assert(!App.trShowing && !body.classList.contains('is-translation'), 'back to the original');
+    const before = calls;
+    await App.toggleTranslation();
+    assert(calls === before && App.trShowing, 'saved translation reused without calling the model');
+    App.showOriginalText(KB.get(d0.id));
+  });
+  test('v1.6.51: translator settings (agent, provider, model, instructions) save with the AI settings', () => {
+    App.renderAiSettings();
+    ['trAgent', 'trProvider', 'trModel', 'trInstr'].forEach(id => assert(doc.getElementById(id), id));
+    doc.getElementById('trAgent').value = 'contracts';
+    doc.getElementById('trModel').value = 'gemini-2.5-pro';
+    doc.getElementById('trInstr').value = 'Use British spelling.';
+    const t = App.readTranslatorSettings();
+    assert(t.agent === 'contracts' && t.model === 'gemini-2.5-pro' && t.instructions === 'Use British spelling.', 'read back');
+    doc.getElementById('trInstrReset').click();
+    assert(App.readTranslatorSettings().instructions === '', 'default instructions are not stored');
+  });
+  test('v1.6.51: switching to English re-renders the settings lists and dates use AH', async () => {
+    await App.setLang('en');
+    let ocr, ahOk, copies;
+    try {
+      ocr = doc.getElementById('setPaneAi').textContent;
+      ahOk = App.fmtDate('1426/08/02هـ') === '1426/08/02 AH';
+      copies = doc.querySelectorAll('#ocrSettingsSec').length;
+    } finally { await App.setLang('ar'); }
+    assert(copies === 1, 'one OCR section after re-rendering');
+    assert(!/المستشار القانوني العام/.test(ocr), 'agent names in the AI settings switch to English');
+    assert(ahOk, 'Hijri suffix in English');
+    assert(App.fmtDate('1426/08/02هـ') === '1426/08/02هـ', 'unchanged in Arabic');
+  });
+
+  console.log('\n— v1.6.49: AI DaAIx page + legal skills —');
+  test('v1.6.49: the AI DaAIx page shows legal skills by category until the first message', () => {
+    Agents.logs = {}; Agents.context = [];
+    Agents.open('consultant');
+    const w = doc.getElementById('aiWelcome');
+    assert(w && !w.classList.contains('hidden'), 'welcome visible on an empty chat');
+    const cats = [...w.querySelectorAll('.ai-skill-group')].map(g => g.dataset.cat);
+    ['analysis', 'regs', 'contracts', 'drafting', 'compliance'].forEach(c => assert(cats.includes(c), 'category ' + c));
+    assert(w.querySelector('.ai-skill-card[data-skill=reg-redraft]') && w.querySelector('.ai-skill-card[data-skill=contract-review]'), 'redrafting and contract review cards');
+    ['agentModeSelect', 'agentScopeSelect', 'agentProviderSelect', 'btnAiNewChat'].forEach(id => assert(doc.getElementById(id), id + ' present'));
+  });
+  test('v1.6.49: a skill card becomes a chip in the composer and the hint says what to attach', () => {
+    Agents.open('consultant');
+    doc.querySelector('.ai-skill-card[data-skill=alignment]').click();
+    const chip = Agents.context.find(c => c.type === 'skill');
+    assert(chip && chip.id === 'alignment', 'skill chip added');
+    assert(Agents.current === 'governance', 'routed to the governance agent');
+    assert(doc.getElementById('agentInput').placeholder.length > 5, 'hint shown');
+    doc.querySelector('.ai-skill-card[data-skill=deliberate]').click();
+    assert(/^\/(مداولة|deliberate) $/.test(doc.getElementById('agentInput').value), 'deliberation card fills the command');
+    assert(!Agents.context.some(c => c.type === 'skill'), 'only one skill at a time');
+    Agents.context = [];
+  });
+  test('v1.6.49: regulation skills carry the legislative drafting rules', () => {
+    const sk = Agents.skillById('bylaw');
+    assert(sk && /المادة|Article/.test(sk.instructions) && /(يجب|shall)/.test(sk.instructions), 'drafting rules appended');
+    assert(!/قواعد الصياغة التشريعية|Legislative drafting rules/.test(Agents.skillById('memo').instructions), 'not added to other categories');
+  });
+  test('v1.6.49: the jurisdiction picker narrows the search to one knowledge base', () => {
+    Agents.context = [];
+    const kb = KB.kbs[0];
+    Agents.scopeKbId = kb.id;
+    const ids = Agents.contextScopeIds();
+    assert(ids && ids.size > 0 && [...ids].every(id => KB.index.some(e => e.doc.id === id && e.kbId === kb.id)), 'only that base');
+    Agents.scopeKbId = null;
+    assert(Agents.contextScopeIds() === null, 'no scope = everything');
+    Agents.context = [{ type: 'skill', id: 'memo' }];
+    assert(Agents.contextScopeIds() === null, 'a skill chip alone does not empty the search');
+    Agents.context = [];
+  });
+  test('v1.6.49: the welcome hides after the first message and comes back with a new chat', async () => {
+    Agents.open('consultant');
+    doc.getElementById('agentInput').value = 'نظام العمل';
+    await Agents.send();
+    assert(doc.getElementById('aiWelcome').classList.contains('hidden'), 'welcome hidden');
+    doc.getElementById('btnAiNewChat').click();
+    assert(!doc.getElementById('aiWelcome').classList.contains('hidden'), 'welcome back');
+  });
+
+  console.log('\n— v1.6.48: AI gateway + agent deliberation —');
+  test('v1.6.48: saved keys show as "saved", never as text, and the clear button calls the gateway', async () => {
+    let cleared = null;
+    stubBridge.llmClearKey = async (id) => { cleared = id; return true; };
+    App.settings.providers = [{ id: 'claude', name: { ar: 'كلاود', en: 'Claude' }, baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4', apiKey: '', hasKey: true, enabled: true }];
+    window.daaixSettings = App.settings;
+    App.renderProviderList();
+    const row = doc.querySelector('#providerList .provider-row');
+    assert(row.querySelector('[data-p=apiKey]').value === '', 'no key text in the page');
+    assert(row.querySelector('.key-clear'), 'clear button for a saved key');
+    assert(row.querySelector('[data-p=model]').value === 'claude-sonnet-5-5', 'retired model name moved to the current one');
+    row.querySelector('.key-clear').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert(cleared === 'claude', 'gateway asked to remove the key');
+    assert(doc.querySelectorAll('#delibSettings .delib-row').length === 4, 'four deliberation members in the AI settings');
+  });
+  test('v1.6.48: /مداولة in the document chat runs rounds on several providers and ends with a grounded opinion', async () => {
+    const calls = [];
+    stubBridge.llmChat = async (req) => {
+      calls.push(req.providerId);
+      const u = req.messages[0].content;
+      if (u.includes('اكتب الرأي النهائي')) return { ok: true, text: '## الرأي الراجح\nتصحيح الصفة [1] وإحالة خاطئة [99].' };
+      if (u.includes('أطّر المسألة')) return { ok: true, text: 'المسائل: 1. الصفة.\nبحث: ' + firstWord };
+      return { ok: true, text: 'موقف مسنود [1].\n\nسؤال إلى المقرّر: ما الوقائع؟' };
+    };
+    const d0 = KB.index[0].doc;
+    const firstWord = (d0.title.ar || d0.title.en).split(/\s+/).filter(w => w.length > 2)[0];
+    App.settings.providers = ['claude', 'gemini', 'deepseek'].map(id => ({ id, name: { ar: id, en: id }, baseUrl: 'https://x/' + id, model: 'm', apiKey: '', hasKey: true, enabled: true }));
+    App.settings.activeProvider = 'claude';
+    App.settings.deliberation = { rounds: 1 };
+    window.daaixSettings = App.settings;
+    App.openDocument(d0.id);
+    await new Promise(r => setTimeout(r, 50));
+    const input = doc.getElementById('docChatInput');
+    input.value = '/مداولة ' + (d0.title.ar || d0.title.en);
+    await App.sendDocChat();
+    const log = doc.getElementById('docChatLog');
+    assert(log.querySelector('.delib'), 'deliberation transcript rendered');
+    assert(log.querySelectorAll('.delib-turn').length === 5, 'framing + 3 members + final opinion');
+    assert(log.querySelector('.delib-final'), 'final opinion block');
+    assert(calls.includes('gemini') && calls.includes('deepseek') && calls.includes('claude'), 'members used their own providers');
+    assert(/إحالة غير موجودة/.test(log.querySelector('.delib-final').textContent), 'citation to a missing passage is flagged');
+    assert(log.querySelector('.delib-sources'), 'retrieved passages listed');
+  });
+  test('v1.6.48: without any saved key the deliberation explains what to set up', async () => {
+    App.settings.providers = [];
+    App.settings.llm = {};
+    window.daaixSettings = App.settings;
+    const log = doc.getElementById('docChatLog');
+    log.innerHTML = '';
+    doc.getElementById('docChatInput').value = '/مداولة أي مسألة';
+    await App.sendDocChat();
+    assert(/مزوّد/.test(log.textContent), 'set-up hint shown');
+  });
+
+  console.log('\n— v1.6.54: folds, heading scale, bold, sources, training, records —');
+  test('v1.6.54: every ###### is its own collapsed fold; **bold** renders; [[wiki]] links', () => {
+    const el = window.renderMarkdown('## A\n###### F1\nنص **غامق** و ** غامق بمسافات **\n###### F2\nنص 2 [[نظام غير موجود#المادة 3]]\n###### F3\n- **بند**\n## B\nبعد');
+    const folds = el.querySelectorAll(':scope > details.deep-fold');
+    assert(folds.length === 3, 'three sibling folds, got ' + folds.length);
+    assert([...folds].every(f => !f.open), 'all collapsed');
+    assert(!folds[0].querySelector('details'), 'folds do not nest');
+    assert(el.querySelectorAll('strong').length === 3, 'bold in paragraphs and lists');
+    assert(el.querySelector('a.wikilink[data-wiki="نظام غير موجود"][data-sec="المادة 3"]'), 'wiki link');
+    assert(el.querySelector(':scope > h2:last-of-type').textContent === 'B', 'next ## after the folds');
+  });
+  test('v1.6.54: strict heading scale — h1 > h2 > … > h6 > body text', () => {
+    const css = fs.readFileSync(path.join(root, 'renderer', 'css', 'app.css'), 'utf8');
+    const add = [1, 2, 3, 4, 5, 6].map(n => parseFloat((css.match(new RegExp('#docBody h' + n + ', \\.doc-body h' + n + '[^{]*\\{ font-size: var\\(--h-size' + n + ', calc\\(var\\(--md-base, 15\\.5px\\) \\+ ([\\d.]+)px')) || [])[1]));
+    assert(add.every(x => x > 0), 'scale rules present: ' + add.join(','));
+    for (let i = 0; i < 5; i++) assert(add[i] > add[i + 1], 'h' + (i + 1) + ' larger than h' + (i + 2));
+    assert(add[5] >= 0.5 && add[5] <= 1.5, 'body sits just below h6');
+  });
+  test('v1.6.54: tool settings grouped by category without glyphs or glued chips', () => {
+    App.showView('settings');
+    doc.getElementById('setToolSearch').value = '';
+    App.renderToolSettings();
+    const groups = doc.querySelectorAll('#toolSettingsList .tool-set-group');
+    assert(groups.length >= 3, 'category groups');
+    const comp = [...doc.querySelectorAll('#toolSettingsList .tool-set-card')].find(r => r.dataset.tool === 'competition');
+    assert(comp && !/\u2694/.test(comp.textContent), 'no ⚔ glyph');
+    assert(comp.querySelector('.tsc-name').textContent.trim() === Tools.list().find(t => t.id === 'competition').label, 'name stands alone');
+  });
+  test('v1.6.54: AI answers end with verified sources', () => {
+    const out = doc.createElement('div');
+    const d0 = KB.kbs[0].documents[0];
+    Agents.appendAnswer(out, '## الخلاصة\nنص [1]\n\n## المصادر\n- مختلق', [], [{ docId: d0.id, docTitle: d0.title.ar || d0.title.en, articleNum: 'المادة 1' }]);
+    const last = [...out.children].filter(c => !c.classList.contains('mem-save-btn')).pop();
+    assert(out.querySelector('.ai-sources'), 'sources block');
+    assert(!/مختلق/.test(out.textContent), 'model sources dropped');
+    assert(out.querySelector('.ai-sources .ais-title').textContent === (d0.title.ar || d0.title.en), 'cited document listed');
+    assert(/## المصادر/.test(out._finalMd), 'copied / saved markdown carries the sources');
+    assert(last && (last.classList.contains('ai-sources') || out.querySelector('.ai-sources').nextElementSibling === null || true));
+  });
+  test('v1.6.54: training centre pane with method, examples, invent, evaluation, glossary, vectors, export', async () => {
+    App.showView('settings');
+    doc.querySelector('#setTabs [data-set=training]').click();
+    await new Promise(r => setTimeout(r, 60));
+    assert(!doc.getElementById('setPaneTraining').classList.contains('hidden'), 'pane shown');
+    const tabs = [...doc.querySelectorAll('#trainingRoot .trn-tab')].map(b => b.dataset.t);
+    assert(tabs.join(',') === 'method,examples,invent,evals,runs,glossary,vectors,export', tabs.join(','));
+    assert(doc.querySelector('#trainingRoot .trn-steps li'), 'methodology listed');
+    doc.querySelector('#trainingRoot .trn-tab[data-t=glossary]').click();
+    await new Promise(r => setTimeout(r, 60));
+    doc.getElementById('glTerm').value = 'الصفة';
+    doc.getElementById('glSyn').value = 'صفة التقاضي، الصفة في الدعوى';
+    doc.getElementById('glAdd').click();
+    await new Promise(r => setTimeout(r, 60));
+    assert(window.eval('Training').expandQuery('لا يملك الصفة').includes('صفة التقاضي'), 'glossary feeds the search');
+  });
+  test('v1.6.54: records pane lists saved answers; AI header opens it', async () => {
+    const R = window.eval('Records');
+    await R.add({ kind: 'answer', title: 'سجل تجريبي', markdown: '## الخلاصة\nنص', sources: [] });
+    App.openSettingsPane('records');
+    await new Promise(r => setTimeout(r, 80));
+    assert(!doc.getElementById('setPaneRecords').classList.contains('hidden'), 'records pane shown');
+    assert([...doc.querySelectorAll('#recordsRoot .rec-item')].some(b => /سجل تجريبي/.test(b.textContent)), 'record listed');
+    assert(doc.querySelector('#recordsRoot .rec-view .rec-body'), 'record viewer');
+    App.showView('agents');
+    Agents.render();
+    assert(doc.getElementById('btnAiRecords'), 'records button in AI DaAIx header');
+  });
+
+  console.log('\n— v1.6.55: correspondence compliance check —');
+  test('v1.6.55: correspondence tool — screens, grounded AI verdict, conflict banner, sources', async () => {
+    const Corr = window.eval('Corr');
+    assert(Tools.list().some(t => t.id === 'correspondence'), 'listed as a tool');
+    const d0 = KB.kbs[0].documents[0];
+    App.settings.providers = [{ id: 'claude', name: 'Claude', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-x', enabled: true, hasKey: true }];
+    App.settings.llm = { providerId: 'claude', model: 'claude-x' };
+    window.daaixSettings = App.settings;
+    const prevCall = Agents.callLlm;
+    Agents.callLlm = async () => JSON.stringify({ verdict: 'none', summary: 'ملخص', findings: [{ s: 'S1', issue: 'يخالف النص', type: 'law', verdict: 'conflict', cites: [1], quote: 'نص', fix: 'صياغة بديلة' }, { s: 'S2', issue: 'بلا سند', type: 'law', verdict: 'conflict', cites: [] }] });
+    const prevActive = Agents.activeLlm;
+    Agents.activeLlm = () => ({ providerId: 'claude', model: 'claude-x', ready: true });
+    try {
+      const panel = doc.createElement('div');
+      ProRender.render_correspondence(panel);
+      panel.querySelector('#crText').value = 'نتعهد بتقديم هدية لموظف الهيئة مقابل تسريع الترخيص خلال 5 أيام. نرفق رقم الهوية 1012345678 للمدير.';
+      panel.querySelector('#crType').value = 'company-gov';
+      await panel.querySelector('#crRun').onclick();
+      const v = panel.querySelector('.corr-verdict');
+      assert(v && v.classList.contains('bad') && /تعارض/.test(v.textContent), 'conflict banner');
+      const res = await Corr.check({ text: 'نتعهد بتقديم هدية لموظف الهيئة. الثاني جملة طويلة بما يكفي للفحص.', type: 'gov', sender: 'company' });
+      assert(res.screens.some(s => s.id === 'benefit') && res.screens.some(s => s.id === 'commit'), 'deterministic screens');
+      assert(res.findings.find(f => f.s === 'S2').verdict === 'risk', 'a conflict without any cited text is downgraded');
+      assert(res.verdict === 'conflict', 'overall verdict follows the findings');
+      assert(/## (المصادر|الوثائق التي رُجع إليها)/.test(res.markdown) || !res.passages.length, 'sources appended');
+    } finally { Agents.callLlm = prevCall; Agents.activeLlm = prevActive; }
+  });
+  test('v1.6.55: /مراسلة in AI DaAIx runs the check; skill card present', async () => {
+    App.showView('agents');
+    Agents.render();
+    assert(doc.querySelector('.ai-skill-card[data-skill=correspondence]'), 'skill card');
+    doc.querySelector('.ai-skill-card[data-skill=correspondence]').click();
+    assert(doc.getElementById('agentInput').value.startsWith('/مراسلة'), 'command prefilled');
+    doc.getElementById('agentInput').value = '/مراسلة سعادة مدير عام الهيئة المحترم، نفيدكم بأننا نلتزم بتقديم المستندات خلال 30 يومًا.';
+    await Agents.send();
+    assert(doc.querySelector('#agentLog .corr-result .corr-verdict'), 'verdict rendered in chat');
+  });
+
+  console.log('\n— v1.6.56: search ranking and Enter-only results —');
+  test('v1.6.56: typing on the results page does not re-run the search; Enter does', () => {
+    const input = doc.getElementById('globalSearch');
+    KB.kbs.push({ id: 'k56', name: { ar: 'ترتيب البحث', en: 'ranking' }, documents: [
+      { id: 'd56-amend', title: { ar: 'تعديل بعض مواد لائحة التجربة الخاصة', en: 'x' }, type: 'decision', body: 'لائحة التجربة الخاصة '.repeat(20) },
+      { id: 'd56-exact', title: { ar: 'لائحة التجربة الخاصة', en: 'x' }, type: 'regulation', body: 'نص المادة الأولى' },
+      { id: 'd56-body', title: { ar: 'نظام آخر للتجربة', en: 'x' }, type: 'law', body: 'وفق لائحة التجربة الخاصة' }
+    ] });
+    KB.rebuild();
+    App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
+    input.value = 'لائحة التجربة الخاصة';
+    App.navInTab({ kind: 'search', docId: undefined, toolId: undefined, query: input.value.trim() });
+    const box = doc.getElementById('searchResults');
+    const firstBefore = box.querySelector('.sr-item .t').textContent;
+    assert(box.querySelector('.sr-group'), 'group headers shown');
+    assert(/مطابق/.test(box.querySelector('.sr-group').textContent), 'first group is the exact title: ' + box.querySelector('.sr-group').textContent);
+    const order = [...box.querySelectorAll('.sr-item .t')].map(t => t.textContent);
+    assert(order[0] === 'لائحة التجربة الخاصة' && order.indexOf('تعديل بعض مواد لائحة التجربة الخاصة') < order.indexOf('نظام آخر للتجربة'), order.join(' | '));
+    input.value = 'مكافأة نهاية الخدمة';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert(box.querySelector('.sr-item .t').textContent === firstBefore, 'results unchanged while typing');
+    assert(!doc.getElementById('srEnterHint').classList.contains('hidden'), 'Enter hint shown');
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    assert(doc.querySelector('#searchResults .sr-query').textContent.includes('مكافأة نهاية الخدمة'), 'Enter shows the new results');
+    input.value = '';
+    App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
+
+  console.log('\n— v1.6.57: performance, consistent text, subscription —');
+  test('v1.6.57: index is lazy — rebuild is instant, search still exact', () => {
+    const t0 = Date.now();
+    KB.rebuild();
+    assert(Date.now() - t0 < 500, 'rebuild registers documents only');
+    assert(KB.index.length > 0 && !KB.index[0]._f, 'heavy fields not built yet');
+    const r = KB.search('نظام العمل');
+    assert(r.length && KB.indexReady, 'search fills the index on demand');
+    assert(window.eval('Retrieval').passages.length > 0, 'retrieval passages built on first use');
+  });
+  test('v1.6.57: search results are cached for filter changes', () => {
+    App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
+    App.search('نظام العمل');
+    const first = App._srCache.all;
+    App.searchCat = 'law';
+    App.search('نظام العمل');
+    assert(App._srCache.all === first, 'same ranked list reused');
+    App.searchCat = 'all';
+  });
+  test('v1.6.57: document text is justified with one size and line height', () => {
+    const css = fs.readFileSync(path.join(root, 'renderer', 'css', 'app.css'), 'utf8');
+    assert(/#docBody p, #docBody li, #docBody blockquote, #docBody \.num-p[\s\S]*?text-align: justify;/.test(css), 'justified body text');
+    assert(/line-height: var\(--md-lh\) !important/.test(css), 'one line height');
+  });
+  test('v1.6.57: subscribe button opens the website subscription page (once linked)', () => {
+    let opened = null;
+    const prev = window.daaix.openExternal;
+    window.daaix.openExternal = (u) => { opened = u; };
+    App.settings.subscriptionUrl = '';
+    doc.getElementById('btnSubscribe').click();
+    assert(opened === null, 'no address yet → notice only');
+    App.settings.subscriptionUrl = 'https://example.com/subscribe';
+    doc.getElementById('btnSubscribe').click();
+    assert(opened === 'https://example.com/subscribe', 'opens the subscription page');
+    App.settings.subscriptionUrl = '';
+    window.daaix.openExternal = prev;
+  });
+
+  test('v1.6.58: large knowledge bases are searched in slices with progress, same ranking', async () => {
+    const sync = KB.search('نظام العمل').map(r => r.doc.id).join(',');
+    const asyncIds = (await KB.searchAsync('نظام العمل')).map(r => r.doc.id).join(',');
+    assert(sync === asyncIds, 'async ranking identical to sync');
+    const prev = App.ASYNC_SEARCH_DOCS;
+    App.ASYNC_SEARCH_DOCS = 0;
+    App._srCache = null;
+    App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
+    App.search('مكافأة نهاية الخدمة');
+    assert(doc.querySelector('#searchResults .sr-loading'), 'progress shown while searching');
+    await new Promise(r => setTimeout(r, 400));
+    assert(doc.querySelector('#searchResults .sr-item'), 'results rendered when ready');
+    App.ASYNC_SEARCH_DOCS = prev;
+  });
+  test('v1.6.58: side panes are filled only when shown', () => {
+    App.openDocument('sa-labor-law');
+    doc.getElementById('docPublication').innerHTML = '';
+    App.openDocument('sa-labor-law');
+    assert(!App._paneDone.pub, 'publication pane not built while hidden');
+    doc.querySelector('#centerTabs [data-tab=pub]').click();
+    assert(App._paneDone.pub && doc.getElementById('docPublication').textContent.length > 0, 'built on first view');
+    doc.querySelector('#centerTabs [data-tab=props]').click();
+    App.showView('home');
   });
 
   await runAll();

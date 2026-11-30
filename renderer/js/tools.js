@@ -8,7 +8,7 @@ const Tools = {
       { id: 'converter', icon: '🔄', glyph: '\u21c4', label: I18n.t('toolConverter'), cat: 'free', desc: I18n.t('descConverter') },
       { id: 'costs', icon: '🧾', glyph: '\u2211', label: I18n.t('toolCosts'), cat: 'legal', desc: I18n.t('descCosts') },
       { id: 'labor', icon: '👷', glyph: '\u2692\ufe0e', label: I18n.t('toolLabor'), cat: 'legal', desc: I18n.t('descLabor') },
-      { id: 'competition', icon: '🏆', glyph: '\u2694\ufe0e', label: I18n.t('toolCompetition'), cat: 'legal', desc: I18n.t('descCompetition') },
+      { id: 'competition', icon: '🏆', glyph: '\u2690\ufe0e', label: I18n.t('toolCompetition'), cat: 'legal', desc: I18n.t('descCompetition') },
       { id: 'offers', icon: '📊', glyph: '\u25a4', label: I18n.t('toolOffers'), cat: 'legal', desc: I18n.t('descOffers') },
       { id: 'building', icon: '🏗️', glyph: '\u2302', label: I18n.t('toolBuilding'), cat: 'legal', desc: I18n.t('descBuilding') },
       { id: 'contract', icon: '📝', glyph: '\u00a7', label: I18n.t('toolContract'), cat: 'legal', desc: I18n.t('descContract') },
@@ -23,7 +23,7 @@ const Tools = {
     const menu = document.getElementById('toolsMenu');
     menu.innerHTML = '';
     const enabled = (typeof App !== 'undefined' && App.settings && App.settings.toolEnabled) || {};
-    this.list().filter(t => enabled[t.id] !== false).forEach(t => {
+    this.list().filter(t => enabled[t.id] !== false && (!t.pro || t.rail)).forEach(t => {
       const chip = document.createElement('div');
       chip.className = 'tool-chip' + (this.active === t.id ? ' active' : '');
       chip.textContent = `${t.icon} ${t.label}`;
@@ -53,7 +53,7 @@ const Tools = {
   async render_converter(panel) {
     const box = this.el(`
       <div>
-        <h2>🔄 ${I18n.t('toolConverter')}</h2>
+        <h2 class="tool-title">${I18n.t('toolConverter')}</h2>
         <p class="hint" style="margin-bottom:14px">${I18n.t('pickFile')}</p>
         <button class="primary" id="cvPick">📂 ${I18n.t('pickFile')}</button>
         <div id="cvOut"></div>
@@ -94,7 +94,7 @@ const Tools = {
   render_costs(panel) {
     const box = this.el(`
       <div>
-        <h2>🧾 ${I18n.t('toolCosts')}</h2>
+        <h2 class="tool-title">${I18n.t('toolCosts')}</h2>
         <div class="form-grid">
           <label>${I18n.t('claimAmount')} (${I18n.t('currency')})
             <input id="ccVal" type="number" min="0" value="100000" />
@@ -139,7 +139,7 @@ const Tools = {
   render_labor(panel) {
     const box = this.el(`
       <div>
-        <h2>👷 ${I18n.t('toolLabor')}</h2>
+        <h2 class="tool-title">${I18n.t('toolLabor')}</h2>
         <div class="form-grid">
           <label>${I18n.t('salary')} (${I18n.t('currency')})<input id="lbSalary" type="number" min="0" value="10000" /></label>
           <label>${I18n.t('years')}<input id="lbYears" type="number" min="0" value="6" /></label>
@@ -190,7 +190,7 @@ const Tools = {
     const placeholders = { competition: 'competitionQuestion' };
     const box = this.el(`
       <div>
-        <h2>🏆 ${I18n.t(labels[id])}</h2>
+        <h2 class="tool-title">${I18n.t(labels[id])}</h2>
         <div class="form-grid" style="grid-template-columns:1fr">
           <label>${I18n.t(placeholders[id])}
             <textarea id="scQ" rows="3" style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px;outline:none"></textarea>
@@ -228,7 +228,7 @@ const Tools = {
   render_offers(panel) {
     const box = this.el(`
       <div>
-        <h2>📊 ${I18n.t('toolOffers')}</h2>
+        <h2 class="tool-title">${I18n.t('toolOffers')}</h2>
         <div class="form-grid">
           <label>${I18n.t('offersBid')}<input id="ofBid" type="number" min="0" value="1200000" /></label>
           <label>${I18n.t('offersCost')}<input id="ofCost" type="number" min="0" value="950000" /></label>
@@ -268,7 +268,7 @@ const Tools = {
   /* ============ 8. Building ============ */
   render_building(panel) {
     const stages = Calc.buildingStages(I18n.lang);
-    const box = this.el(`<div><h2>🏗️ ${I18n.t('toolBuilding')}</h2><div id="blStages"></div>
+    const box = this.el(`<div><h2 class="tool-title">${I18n.t('toolBuilding')}</h2><div id="blStages"></div>
       <div class="progress"><div id="blBar" style="width:0%"></div></div>
       <div id="blPct" class="result-note"></div></div>`);
     panel.appendChild(box);
@@ -314,7 +314,7 @@ const Tools = {
   render_contract(panel) {
     const box = this.el(`
       <div>
-        <h2>📝 ${I18n.t('toolContract')}</h2>
+        <h2 class="tool-title">${I18n.t('toolContract')}</h2>
         <div class="form-grid">
           <label>${I18n.t('contractType')}
             <select id="ctType">
@@ -440,7 +440,7 @@ const Tools = {
   render_socialMonitor(panel) {
     const box = this.el(`
       <div>
-        <h2>📡 ${I18n.t('toolSocial')}</h2>
+        <h2 class="tool-title">${I18n.t('toolSocial')}</h2>
         <p class="hint">${I18n.t('socialDesc')}</p>
         <label style="display:block;margin-bottom:10px">${I18n.t('socialTopic')}
           <textarea id="smTopic" rows="2" placeholder="${I18n.t('socialTopicPh')}" style="width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px;outline:none"></textarea>
@@ -557,7 +557,7 @@ const Tools = {
     ).join('');
     const box = this.el(`
       <div>
-        <h2>💬 ${I18n.t('toolWhatsapp')}</h2>
+        <h2 class="tool-title">${I18n.t('toolWhatsapp')}</h2>
         <p class="hint">${I18n.t('waDesc')}</p>
         <div class="form-grid">
           <label>${I18n.t('waKb')}
@@ -691,7 +691,7 @@ const Tools = {
   render_ocr(panel) {
     const box = this.el(`
       <div>
-        <h2>📷 ${I18n.t('toolOcr')}</h2>
+        <h2 class="tool-title">${I18n.t('toolOcr')}</h2>
         <p class="hint">${I18n.t('descOcr')}</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0">
           <button class="primary" id="ocrPick">📁 ${I18n.t('ocrPick')}</button>
@@ -732,8 +732,8 @@ const Tools = {
       const out = box.querySelector('#ocrOut');
       const file = await window.daaix.pickFile(I18n.t('ocrPick'), ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'pdf']);
       if (!file) return;
-      const llm = (window.daaixSettings || {}).llm || {};
-      if (!llm.baseUrl || !/^(https?:)?\/\//.test(llm.baseUrl)) {
+      const llm = Agents.activeLlm();
+      if (!llm.ready) {
         status.textContent = I18n.t('ocrNeedLlm');
         return;
       }
@@ -741,7 +741,6 @@ const Tools = {
       const isPdf = /\.pdf$/i.test(file.name);
       const ext = (file.name.split('.').pop() || 'png').toLowerCase();
       const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif' }[ext] || (isPdf ? 'application/pdf' : 'image/png');
-      const dataUrl = `data:${mime};base64,${file.data}`;
       const model = (ocrSk && ocrSk.model) || (window.daaixSettings || {}).ocrModel || llm.model || 'gpt-4o-mini';
       const lang = I18n.lang;
       const prompt = [
@@ -757,28 +756,16 @@ const Tools = {
         '5) If part of the image is unreadable, write [unreadable] in its place.',
         lang === 'ar' ? 'أخرج النص بنفس لغته الأصلية مع الإخراج بصيغة Markdown.' : 'Output the text in its original language.'
       ].join('\n');
-      const sendVision = (url) => fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (llm.apiKey || '') },
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          messages: [{ role: 'user', content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url } }
-          ]}]
-        })
-      }).then(async (res) => {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        const textOut = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-        if (!textOut) throw new Error('empty');
-        return textOut;
+      /* v1.6.48: through the main-process gateway — the key never reaches this page */
+      const sendVision = () => Agents.callLlm({
+        providerId: llm.providerId, model, temperature: 0, maxTokens: 8000,
+        messages: [{ role: 'user', content: prompt }],
+        images: [{ mime, data: file.data }]
       });
 
       let text = null;
       try {
-        text = await sendVision(dataUrl);
+        text = await sendVision();
       } catch (visionErr) {
         if (isPdf) {
           /* scanned-PDF fallback: embedded text layer via the converter engine */

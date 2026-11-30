@@ -26,6 +26,8 @@ process.on('unhandledRejection', (err) => {
 });
 
 const store = new Store();
+const LLM = require('./llm');
+const keyring = LLM.makeKeyring(store, safeStorage);
 let mainWindow = null;
 
 function createWindow() {
@@ -35,6 +37,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     title: 'DaAIx',
+    show: false,
     backgroundColor: '#0f1420',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
@@ -47,6 +50,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  /* v1.6.57: show the window when the first frame is painted (no blank flash) */
+  mainWindow.once('ready-to-show', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show(); });
+  setTimeout(() => { if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show(); }, 4000);
 
   mainWindow.on('resize', saveBounds);
   mainWindow.on('move', saveBounds);
@@ -58,9 +64,14 @@ function createWindow() {
   });
 }
 
+/* v1.6.57: window bounds are saved once the move / resize settles, not on every event */
+let boundsTimer = null;
 function saveBounds() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (!mainWindow.isMinimized()) store.set('windowBounds', mainWindow.getBounds());
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow.isMinimized()) store.set('windowBounds', mainWindow.getBounds());
+  }, 500);
 }
 
 Menu.setApplicationMenu(null);
@@ -77,6 +88,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    try { LLM.migrateKeys(store, keyring); } catch { /* keychain unavailable: keys stay as before */ }
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -89,6 +101,8 @@ if (!app.requestSingleInstanceLock()) {
     } catch (_) {}
     try { dialog.showErrorBox('DaAIx', String((err && err.message) || err)); } catch (_) {}
   });
+
+  app.on('before-quit', () => { try { store.flushNow(); } catch { /* ignore */ } });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
@@ -117,8 +131,78 @@ function scheduleUpdateCheck() {
 
 /* ------------------------------ IPC ------------------------------ */
 
-ipcMain.handle('settings:get', () => store.getAll());
-ipcMain.handle('settings:set', (_e, patch) => { store.setMany(patch || {}); return store.getAll(); });
+/* v1.6.48: the renderer never sees API keys or encrypted blobs (R3). */
+const SETTINGS_BLOCKED = new Set(['llmKeys', 'githubTokens']);
+ipcMain.handle('settings:get', () => LLM.publicSettings(store.getAll(), keyring));
+ipcMain.handle('settings:set', (_e, patch) => {
+  const clean = {};
+  Object.keys(patch && typeof patch === 'object' ? patch : {}).forEach(k => { if (!SETTINGS_BLOCKED.has(k)) clean[k] = patch[k]; });
+  store.setMany(LLM.absorbKeys(clean, keyring, store.getAll()));
+  return LLM.publicSettings(store.getAll(), keyring);
+});
+ipcMain.handle('llm:chat', (_e, req) => LLM.chat(store.getAll(), keyring, req && typeof req === 'object' ? req : {}, (url, opts) => require('electron').net.fetch(url, opts)));
+ipcMain.handle('llm:clearKey', (_e, providerId) => {
+  const id = String(providerId || '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return false;
+  keyring.set(id, '');
+  const all = store.getAll();
+  if (id === LLM.LEGACY_ID && all.llm) store.set('llm', Object.assign({}, all.llm, { apiKey: '', hasKey: false }));
+  else if (Array.isArray(all.providers)) store.set('providers', all.providers.map(p => p.id === id ? Object.assign({}, p, { apiKey: '', hasKey: false }) : p));
+  return true;
+});
+ipcMain.handle('llm:keychain', () => keyring.canEncrypt());
+ipcMain.handle('llm:embed', (_e, req) => LLM.embed(store.getAll(), keyring, req && typeof req === 'object' ? req : {}, (url, opts) => require('electron').net.fetch(url, opts)));
+
+/* v1.6.53: save a text export (CSV, ICS, Markdown) chosen by the user */
+ipcMain.handle('file:saveText', async (_e, name, text) => {
+  const safe = String(name || 'export.txt').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120);
+  if (typeof text !== 'string' || text.length > 20e6) return { ok: false };
+  const res = await dialog.showSaveDialog(mainWindow, { defaultPath: safe });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(res.filePath, text, 'utf8');
+  return { ok: true, path: res.filePath };
+});
+
+/* v1.6.52: legal data API connectors (keys in the keychain as conn:<id>) */
+const Connectors = require('./connectors');
+ipcMain.handle('conn:presets', () => Connectors.PRESETS);
+ipcMain.handle('conn:run', (_e, connector, query, opts) =>
+  Connectors.run(connector, query, keyring, (url, o) => require('electron').net.fetch(url, o), opts && typeof opts === 'object' ? { page: opts.page, sample: !!opts.sample } : {}));
+ipcMain.handle('conn:setKey', (_e, id, key) => {
+  if (!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(String(id || ''))) return false;
+  return keyring.set('conn:' + id, String(key || '').trim());
+});
+ipcMain.handle('conn:hasKey', (_e, id) => keyring.has('conn:' + String(id || '')));
+
+/* v1.6.51: English translations of documents, one JSON file per document under
+   userData/translations (file name = hash of the document id). */
+/* v1.6.54: records of studies / projects and the agent-training set */
+const { makeCollections } = require('./collections');
+let collections = null;
+const coll = () => collections || (collections = makeCollections(path.join(app.getPath('userData'), 'daaix-data'), fs));
+ipcMain.handle('data:read', (_e, name) => coll().read(name));
+ipcMain.handle('data:write', (_e, name, data) => coll().write(name, data));
+
+const trDir = () => path.join(app.getPath('userData'), 'translations');
+const trFile = (docId) => path.join(trDir(), crypto.createHash('sha1').update(String(docId)).digest('hex') + '.json');
+ipcMain.handle('tr:get', (_e, docId) => {
+  if (!docId || typeof docId !== 'string') return null;
+  try { return JSON.parse(fs.readFileSync(trFile(docId), 'utf8')); } catch { return null; }
+});
+ipcMain.handle('tr:save', (_e, docId, data) => {
+  if (!docId || typeof docId !== 'string' || !data || typeof data.md !== 'string' || data.md.length > 5e6) return false;
+  try {
+    fs.mkdirSync(trDir(), { recursive: true });
+    const keep = { docId, md: data.md, hash: String(data.hash || ''), provider: String(data.provider || ''), model: String(data.model || ''), at: new Date().toISOString() };
+    fs.writeFileSync(trFile(docId), JSON.stringify(keep));
+    return true;
+  } catch { return false; }
+});
+ipcMain.handle('tr:delete', (_e, docId) => {
+  if (!docId || typeof docId !== 'string') return false;
+  try { fs.unlinkSync(trFile(docId)); } catch { /* not there */ }
+  return true;
+});
 
 ipcMain.handle('fs:readLocalFile', async (_e, filterName, extensions) => {
   const win = BrowserWindow.getFocusedWindow() || mainWindow;
@@ -257,12 +341,15 @@ ipcMain.handle('kb:deleteDownloaded', (_e, kbId) => {
   try { if (fs.existsSync(file)) fs.rmSync(file); return { ok: true }; }
   catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
-ipcMain.handle('kb:loadDownloaded', () => {
+/* v1.6.57: read the knowledge bases asynchronously so the main process stays responsive */
+ipcMain.handle('kb:loadDownloaded', async () => {
   const dir = path.join(app.getPath('userData'), 'kb');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter(f => f.endsWith('.json'))
-    .map(f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } })
-    .filter(Boolean);
+  let files = [];
+  try { files = (await fs.promises.readdir(dir)).filter(f => f.endsWith('.json')); } catch { return []; }
+  const out = await Promise.all(files.map(async f => {
+    try { return JSON.parse(await fs.promises.readFile(path.join(dir, f), 'utf8')); } catch { return null; }
+  }));
+  return out.filter(Boolean);
 });
 
 ipcMain.handle('kb:checkUpdates', async () => {

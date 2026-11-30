@@ -28,9 +28,11 @@ const EXPORTS = {
   'kb.js': 'globalThis.KB=KB;',
   'retrieval.js': 'globalThis.Retrieval=Retrieval;',
   'calculators.js': 'globalThis.Calc=Calc;',
+  'skills.js': '',
+  'ai-quality.js': 'globalThis.AIQ=AIQ;',
   'agents.js': 'globalThis.Agents=Agents;globalThis.AGENTS=AGENTS;'
 };
-['i18n.js', 'kb.js', 'retrieval.js', 'calculators.js', 'agents.js'].forEach(f => {
+['i18n.js', 'kb.js', 'retrieval.js', 'calculators.js', 'skills.js', 'ai-quality.js', 'agents.js'].forEach(f => {
   vm.runInContext(
     fs.readFileSync(path.join(root, 'renderer', 'js', f), 'utf8') + '\n;' + EXPORTS[f],
     ctx, { filename: f });
@@ -42,7 +44,7 @@ vm.runInContext(`
   globalThis.Notes = { refresh: async () => {} };
 `, ctx);
 
-const { I18n, KB, Retrieval, Agents, AGENTS } = ctx;
+const { I18n, KB, Retrieval, Agents, AGENTS, AIQ } = ctx;
 KB.load(JSON.parse(fs.readFileSync(path.join(root, 'renderer', 'data', 'kb-sample.json'), 'utf8')));
 Retrieval.build();
 
@@ -86,11 +88,26 @@ test('external connector results are labeled as external', () => {
   assert(result.markdown.includes('\u0645\u0635\u0627\u062f\u0631 \u062e\u0627\u0631\u062c\u064a\u0629'));
   assert(result.markdown.includes('smartk-ai API'));
 });
-test('LLM prompt is strict and template-free; refusal sentence provided', () => {
+test('v1.6.54: LLM prompt is strict and follows the organisation standard; refusal sentence provided', () => {
   const src = fs.readFileSync(path.join(root, 'renderer', 'js', 'agents.js'), 'utf8');
-  assert(!src.includes('OUTPUT SECTIONS'), 'no rigid section template');
+  assert(!src.includes('OUTPUT SECTIONS'), 'no rigid per-agent section template');
   assert(src.includes('REFUSAL SENTENCE'), 'refusal sentence injected');
-  assert(src.includes('no rigid section templates'), 'concise-answer instruction');
+  assert(src.includes('AIQ.standard(lang)'), 'organisation standard injected');
+});
+
+console.log('\n\u2014 v1.6.54 AI output standard + verified sources \u2014');
+test('AIQ.finalize strips the model sources block, drops invalid cites and appends verified sources', () => {
+  const c = [{ docId: 'x1', docTitle: 'نظام العمل', articleNum: 'المادة 77' }, { docId: 'x2', docTitle: 'نظام الشركات', articleNum: '' }];
+  const r = AIQ.finalize('## الخلاصة\nيحق للعامل التعويض [1] [9].\n\n## المصادر\n- مصدر مختلق', c);
+  assert(!r.body.includes('مصدر مختلق'), 'model sources removed');
+  assert(!r.body.includes('[9]'), 'out-of-range cite removed');
+  assert(/## المصادر\n\n- \[1\] \*\*نظام العمل\*\* — المادة 77/.test(r.md), r.md);
+  assert(!r.md.includes('نظام الشركات'), 'only cited sources listed');
+});
+test('AIQ: nothing cited → documents consulted; standard text in both languages', () => {
+  const r = AIQ.finalize('نص بلا استشهاد', [{ docId: 'a', docTitle: 'A' }, { docId: 'a', docTitle: 'A' }, { docId: 'b', docTitle: 'B' }]);
+  assert(r.list.cited === false && r.list.items.length === 2, 'unique consulted docs');
+  assert(AIQ.standard('ar').includes('الخلاصة') && AIQ.standard('en').includes('Summary'));
 });
 
 console.log('\n\u2014 Agent Skills (SKILL.md spec) \u2014');
@@ -109,14 +126,14 @@ test('skillFromMarkdown tolerates CRLF and files without frontmatter', () => {
   const plain = Agents.skillFromMarkdown('# Just instructions\nDo X');
   assert(plain.name === '' && plain.instructions.includes('Do X'));
 });
-test('builtin skills are exactly the 3 prompt-based skills (x-search, memo, writing)', () => {
+test('v1.6.49: builtin skills are the legal catalog, old ids kept (x-search, memo, writing)', () => {
   const ids = Agents.skills().map(sk => sk.id);
-  assert(ids.length === 3, 'exactly 3 builtin skills, got: ' + ids.join(','));
-  ['x-search', 'memo', 'writing'].forEach(id => assert(ids.includes(id), id + ' present'));
-  assert(!ids.includes('doc-analysis') && !ids.includes('governance'), 'old builtin skills removed');
+  assert(ids.length >= 15, 'legal catalog loaded, got: ' + ids.join(','));
+  ['x-search', 'memo', 'writing', 'reg-redraft', 'bylaw', 'alignment', 'contract-review', 'contract-draft', 'ruling'].forEach(id => assert(ids.includes(id), id + ' present'));
+  assert(new Set(ids).size === ids.length, 'ids unique');
+  Agents.skills().forEach(sk => assert(sk.label.ar && sk.label.en && sk.cat && sk.agent, sk.id + ' complete'));
   const xs = Agents.skills().find(sk => sk.id === 'x-search');
   assert(xs.icon === '\u2315', 'monochrome lens glyph');
-  assert(xs.label.en === 'Search on X' && xs.label.ar.includes('X'), 'bilingual labels');
 });
 
 test('allSkills merges builtin skills with custom skills from settings', () => {
