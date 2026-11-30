@@ -2437,7 +2437,7 @@ function bootDom() {
     assert(KB.index.length > 0 && !KB.index[0]._f, 'heavy fields not built yet');
     const r = KB.search('نظام العمل');
     assert(r.length && KB.indexReady, 'search fills the index on demand');
-    assert(Retrieval.passages.length > 0, 'retrieval passages built on first use');
+    assert(window.eval('Retrieval').passages.length > 0, 'retrieval passages built on first use');
   });
   test('v1.6.57: search results are cached for filter changes', () => {
     App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
