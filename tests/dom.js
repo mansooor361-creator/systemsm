@@ -1672,7 +1672,7 @@ function bootDom() {
     const grid = pane.querySelector('.ai-grid');
     assert(grid, 'ai-grid two-window layout present');
     const cols = grid.querySelectorAll(':scope > .set-card');
-    assert(cols.length === 3, 'three windows: agents, skills, connectors');
+    assert(cols.length === 4, 'four windows: agents, skills, agent tools (v1.6.59), connectors');
     assert(pane.querySelector('#connectorList'), 'connectorList moved into the AI pane');
     assert(!doc.getElementById('setPaneSettings').querySelector('#connectorList'), 'no duplicate connectors card in general settings');
     assert(pane.querySelector('#btnAddConnector') && pane.querySelector('#btnAiSave'), 'ids preserved so bindings keep working');
