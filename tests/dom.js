@@ -342,7 +342,7 @@ function bootDom() {
   test('drawer opens with account; rail-button toggles section removed (v1.6.2)', async () => {
     App.openDrawer();
     assert(!doc.getElementById('drawer').classList.contains('hidden'));
-    assert(doc.getElementById('accountArea').querySelectorAll('button').length === 2, 'login + register');
+    assert(doc.getElementById('accountArea').querySelectorAll('button').length === 3 && doc.getElementById('btnSubscribe'), 'subscribe + login + register (v1.6.57)');
     assert(!doc.getElementById('buttonToggles'), 'buttonToggles removed from drawer');
     assert(!doc.querySelector('[data-i18n=showButtons]'), 'showButtons section removed');
   });
@@ -2427,6 +2427,44 @@ function bootDom() {
     assert(doc.querySelector('#searchResults .sr-query').textContent.includes('مكافأة نهاية الخدمة'), 'Enter shows the new results');
     input.value = '';
     App.navInTab({ kind: 'home', docId: undefined, toolId: undefined });
+  });
+
+  console.log('\n— v1.6.57: performance, consistent text, subscription —');
+  test('v1.6.57: index is lazy — rebuild is instant, search still exact', () => {
+    const t0 = Date.now();
+    KB.rebuild();
+    assert(Date.now() - t0 < 500, 'rebuild registers documents only');
+    assert(KB.index.length > 0 && !KB.index[0]._f, 'heavy fields not built yet');
+    const r = KB.search('نظام العمل');
+    assert(r.length && KB.indexReady, 'search fills the index on demand');
+    assert(Retrieval.passages.length > 0, 'retrieval passages built on first use');
+  });
+  test('v1.6.57: search results are cached for filter changes', () => {
+    App.searchKb = 'all'; App.searchCat = 'all'; App.setSearchMode('text');
+    App.search('نظام العمل');
+    const first = App._srCache.all;
+    App.searchCat = 'law';
+    App.search('نظام العمل');
+    assert(App._srCache.all === first, 'same ranked list reused');
+    App.searchCat = 'all';
+  });
+  test('v1.6.57: document text is justified with one size and line height', () => {
+    const css = fs.readFileSync(path.join(root, 'renderer', 'css', 'app.css'), 'utf8');
+    assert(/#docBody p, #docBody li, #docBody blockquote, #docBody \.num-p[\s\S]*?text-align: justify;/.test(css), 'justified body text');
+    assert(/line-height: var\(--md-lh\) !important/.test(css), 'one line height');
+  });
+  test('v1.6.57: subscribe button opens the website subscription page (once linked)', () => {
+    let opened = null;
+    const prev = window.daaix.openExternal;
+    window.daaix.openExternal = (u) => { opened = u; };
+    App.settings.subscriptionUrl = '';
+    doc.getElementById('btnSubscribe').click();
+    assert(opened === null, 'no address yet → notice only');
+    App.settings.subscriptionUrl = 'https://example.com/subscribe';
+    doc.getElementById('btnSubscribe').click();
+    assert(opened === 'https://example.com/subscribe', 'opens the subscription page');
+    App.settings.subscriptionUrl = '';
+    window.daaix.openExternal = prev;
   });
 
   await runAll();

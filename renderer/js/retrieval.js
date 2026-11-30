@@ -9,76 +9,107 @@
  */
 
 const Retrieval = {
-  passages: [],
+  /* v1.6.57 (performance): passages are built on first use (and warmed in the background
+     after the search index) instead of on every start-up and every knowledge-base change. */
+  _passages: [],
+  _dirty: true,
+  get passages() { if (this._dirty) this._buildAll(); return this._passages; },
+  set passages(v) { this._passages = v || []; this._dirty = false; },
 
-  build() {
-    this.passages = [];
-    KB.index.forEach(entry => {
-      const doc = entry.doc;
-      const title = doc.title.ar || doc.title.en || doc.id;
+  build() { this._dirty = true; this._warmGen = (this._warmGen || 0) + 1; },
 
-      this.passages.push({
+  _buildAll() {
+    const all = [];
+    KB.index.forEach(entry => this.passagesOf(entry).forEach(p => all.push(p)));
+    this._passages = all;
+    this._dirty = false;
+  },
+
+  passagesOf(entry) {
+    const out = [];
+    const doc = entry.doc;
+    const title = doc.title.ar || doc.title.en || doc.id;
+
+    out.push({
+      docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
+      articleNum: null,
+      kind: 'meta',
+      text: `${title} — ${I18n.docTypeName(doc.type)} — ${I18n.t('issuer')}: ${doc.issuer ? (doc.issuer.ar || doc.issuer.en || '') : '—'} — ${I18n.t('number')}: ${doc.number || '—'} — ${I18n.t('date')}: ${doc.date || '—'} — ${I18n.t('status')}: ${I18n.t('status_' + (doc.status || 'in_force'))} — ${I18n.t('version')}: ${doc.version}`
+    });
+
+    if (doc.summary) {
+      out.push({
         docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
-        articleNum: null,
-        kind: 'meta',
-        text: `${title} — ${I18n.docTypeName(doc.type)} — ${I18n.t('issuer')}: ${doc.issuer ? (doc.issuer.ar || doc.issuer.en || '') : '—'} — ${I18n.t('number')}: ${doc.number || '—'} — ${I18n.t('date')}: ${doc.date || '—'} — ${I18n.t('status')}: ${I18n.t('status_' + (doc.status || 'in_force'))} — ${I18n.t('version')}: ${doc.version}`
+        articleNum: null, kind: 'summary',
+        text: doc.summary.ar || doc.summary.en || ''
       });
+    }
 
-      if (doc.summary) {
-        this.passages.push({
-          docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
-          articleNum: null, kind: 'summary',
-          text: doc.summary.ar || doc.summary.en || ''
-        });
-      }
-
-      (doc.articles || []).forEach(a => {
-        const aTitle = a.title ? (a.title.ar || a.title.en || '') : '';
-        this.passages.push({
-          docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
-          articleNum: a.num, kind: 'article',
-          text: (a.num ? `${a.num}${aTitle ? ' — ' + aTitle : ''}: ` : '') + (a.text || '')
-        });
-      });
-
-      /* v1.6.46 (review R1): documents without structured articles — every Markdown
-         knowledge base linked from a folder — are indexed from their BODY, one passage per
-         heading section, so the grounded chat can answer from the real text and cite the
-         section it came from. */
-      if (!(doc.articles || []).length && doc.body) {
-        const normTitle = String(title).trim();
-        this.bodyPassages(doc.body).map(c => (c.heading === normTitle ? { heading: '', text: c.text } : c)).forEach(c => {
-          this.passages.push({
-            docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
-            articleNum: c.heading || null, kind: 'body',
-            text: (c.heading ? c.heading + ': ' : '') + c.text
-          });
-        });
-      }
-
-      (doc.versionHistory || []).forEach(v => {
-        this.passages.push({
-          docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
-          articleNum: null, kind: 'version',
-          text: `${I18n.t('versionHistory')} — ${I18n.t('version')} ${v.version} (${v.date}): ${v.change ? (v.change.ar || v.change.en || '') : ''} ${v.by || ''}`
-        });
-      });
-
-      (doc.relations || []).forEach(r => {
-        const target = KB.get(r.target);
-        this.passages.push({
-          docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
-          articleNum: null, kind: 'relation',
-          text: `${I18n.t('rel_' + r.type)}: ${target ? (target.title.ar || target.title.en || r.target) : r.target} — ${r.note ? (r.note.ar || r.note.en || '') : ''}`
-        });
+    (doc.articles || []).forEach(a => {
+      const aTitle = a.title ? (a.title.ar || a.title.en || '') : '';
+      out.push({
+        docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
+        articleNum: a.num, kind: 'article',
+        text: (a.num ? `${a.num}${aTitle ? ' — ' + aTitle : ''}: ` : '') + (a.text || '')
       });
     });
-    this.passages.forEach(p => {
+
+    /* v1.6.46 (review R1): documents without structured articles — every Markdown
+       knowledge base linked from a folder — are indexed from their BODY, one passage per
+       heading section, so the grounded chat can answer from the real text and cite the
+       section it came from. */
+    if (!(doc.articles || []).length && doc.body) {
+      const normTitle = String(title).trim();
+      this.bodyPassages(doc.body).map(c => (c.heading === normTitle ? { heading: '', text: c.text } : c)).forEach(c => {
+        out.push({
+          docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
+          articleNum: c.heading || null, kind: 'body',
+          text: (c.heading ? c.heading + ': ' : '') + c.text
+        });
+      });
+    }
+
+    (doc.versionHistory || []).forEach(v => {
+      out.push({
+        docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
+        articleNum: null, kind: 'version',
+        text: `${I18n.t('versionHistory')} — ${I18n.t('version')} ${v.version} (${v.date}): ${v.change ? (v.change.ar || v.change.en || '') : ''} ${v.by || ''}`
+      });
+    });
+
+    (doc.relations || []).forEach(r => {
+      const target = KB.get(r.target);
+      out.push({
+        docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
+        articleNum: null, kind: 'relation',
+        text: `${I18n.t('rel_' + r.type)}: ${target ? (target.title.ar || target.title.en || r.target) : r.target} — ${r.note ? (r.note.ar || r.note.en || '') : ''}`
+      });
+    });
+    out.forEach(p => {
       p.tokens = KB.tokenize(p.text);
       p.tokenSet = new Set(p.tokens);
       p.tokenFreq = new Map();
       for (const t of p.tokens) p.tokenFreq.set(t, (p.tokenFreq.get(t) || 0) + 1);
     });
+    return out;
+  },
+
+  /* build in ~10 ms slices while the app is idle */
+  warm() {
+    if (!this._dirty || typeof setTimeout !== 'function') return;
+    const gen = this._warmGen = (this._warmGen || 0) + 1;
+    const acc = [];
+    let i = 0;
+    const idle = (fn) => (typeof requestIdleCallback === 'function') ? requestIdleCallback(fn, { timeout: 300 }) : setTimeout(fn, 20);
+    const step = () => {
+      if (gen !== this._warmGen || !this._dirty) return;
+      const t0 = Date.now();
+      while (i < KB.index.length && Date.now() - t0 < 10) this.passagesOf(KB.index[i++]).forEach(p => acc.push(p));
+      if (i < KB.index.length) { idle(step); return; }
+      this._passages = acc;
+      this._dirty = false;
+    };
+    idle(step);
   },
 
   /* split a Markdown body into heading sections of at most ~1200 characters */

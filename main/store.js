@@ -24,13 +24,26 @@ class Store {
     return key in this.data ? this.data[key] : fallback;
   }
 
+  /* v1.6.57 (performance): writes are coalesced — every settings change used to rewrite
+     the whole config file synchronously (and window moves / resizes did it dozens of times
+     a second), blocking the main process. Pending writes are flushed on quit. */
   set(key, value) {
     this.data[key] = value;
-    this.flush();
+    this.schedule();
   }
 
   setMany(patch) {
     Object.assign(this.data, patch);
+    this.schedule();
+  }
+
+  schedule() {
+    if (this._t) return;
+    this._t = setTimeout(() => { this._t = null; this.flush(); }, 400);
+  }
+
+  flushNow() {
+    if (this._t) { clearTimeout(this._t); this._t = null; }
     this.flush();
   }
 
@@ -41,7 +54,9 @@ class Store {
   flush() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2), 'utf8');
+      const tmp = this.file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.data), 'utf8');
+      fs.renameSync(tmp, this.file);
     } catch { /* ignore */ }
   }
 }

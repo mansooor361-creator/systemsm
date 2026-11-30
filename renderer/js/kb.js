@@ -1,5 +1,24 @@
 'use strict';
 
+/* v1.6.57: Arabic normalisation map — diacritics and tatweel removed; alef / hamza forms,
+   alef maqsura, waw / yaa hamza and taa marbuta unified */
+const KB_NORM_MAP = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ؤ': 'و', 'ئ': 'ي', 'ة': 'ه' };
+const KB_NORM_RE = /[ً-ٰٟـأإآٱىؤئة]/g;
+
+/* lazy index entry: heavy fields are filled on first access (KB.fillEntry) */
+const KB_ENTRY = {};
+['raw', 'tokens', 'tokenSet', 'stemSet', 'titleStems', 'tokenFreq', 'titleNorm', 'titleTokens', 'headTokens', 'articles'].forEach(k => {
+  Object.defineProperty(KB_ENTRY, k, {
+    get() { return (this._f || KB.fillEntry(this))[k]; },
+    set(v) { (this._f || KB.fillEntry(this))[k] = v; },
+    enumerable: true
+  });
+});
+Object.defineProperty(KB_ENTRY, 'text', {
+  get() { const f = this._f || KB.fillEntry(this); return f.text || (f.text = f.raw.toLowerCase()); },
+  enumerable: true
+});
+
 const KB = {
   kbs: [],
   index: [],
@@ -18,55 +37,106 @@ const KB = {
     this.rebuild();
   },
 
+  /* v1.6.57 (performance): the index is built LAZILY. rebuild() only registers the
+     documents (ids, knowledge base, normalised body — each body is normalised once, not on
+     every rebuild); the heavy part (tokens, stems, frequencies, headings, articles) is filled
+     per document on first use and warmed in the background in small slices, so the window
+     opens at once instead of freezing for seconds on large knowledge bases. A search issued
+     before the warm-up ends finishes the remaining documents synchronously. */
+  _normalized: (typeof WeakSet !== 'undefined') ? new WeakSet() : null,
+
   rebuild() {
     this.index = [];
     this.byId = new Map();
+    this._statsReady = false;
+    this._warmPos = 0;
+    this._gen = (this._gen || 0) + 1;
     this.kbs.forEach(kb => {
       (kb.documents || []).forEach((doc, di) => {
         doc.kbId = kb.id;
-        /* v1.6.34: normalize every document to the canonical legal format */
-        if (doc && doc.body && typeof DocFormat !== 'undefined') {
+        /* v1.6.34: normalize every document to the canonical legal format (once per body) */
+        if (doc && doc.body && typeof DocFormat !== 'undefined' && !(this._normalized && this._normalized.has(doc))) {
           const nb = DocFormat.normalize(doc.body);
           if (nb !== doc.body) doc.body = nb;
+          if (this._normalized) this._normalized.add(doc);
         }
         while (this.byId.has(doc.id)) doc.id = doc.id + '-x' + di;
         this.byId.set(doc.id, doc);
-        const text = this.docText(doc);
-        const tokens = this.tokenize(text);
-        const freq = new Map();
-        for (const t of tokens) freq.set(t, (freq.get(t) || 0) + 1);
-        this.index.push({
-          doc,
-          kbId: kb.id,
-          kbName: kb.name,
-          raw: text,
-          text: text.toLowerCase(),
-          normText: this.normChars(text),
-          tokens,
-          tokenSet: new Set(tokens),
-          /* v1.6.46: light suffix stems (plurals, attached pronouns) for word matching */
-          stemSet: new Set(tokens.map(t => this.stem(t))),
-          titleStems: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '').map(t => this.stem(t)),
-          tokenFreq: freq,
-          titleNorm: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '').join(' '),
-          titleTokens: this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || ''),
-          headTokens: this.tokenize(String(text).split(/\r?\n/).filter(l => /^#{1,6}\s/.test(l)).join('\n')),
-          articles: (doc.articles || []).map(a => {
-            const at = `${a.num || ''} ${(a.title && (a.title.ar || a.title.en)) || ''} ${a.text || ''}`;
-            const atokens = this.tokenize(at);
-            const afreq = new Map();
-            for (const t of atokens) afreq.set(t, (afreq.get(t) || 0) + 1);
-            return { num: a.num, tokens: atokens, tokenSet: new Set(atokens), tokenFreq: afreq };
-          })
-        });
+        const e = Object.create(KB_ENTRY);
+        e.doc = doc; e.kbId = kb.id; e.kbName = kb.name; e._f = null;
+        this.index.push(e);
       });
     });
-    /* corpus statistics for BM25-style IDF ranking */
     this.N = this.index.length;
-    this.avgLen = this.index.reduce((s2, e) => s2 + e.tokens.length, 0) / (this.N || 1);
+    this.scheduleWarm();
+  },
+
+  /* heavy per-document fields, computed once */
+  fillEntry(e) {
+    const doc = e.doc;
+    const text = this.docText(doc);
+    const tokens = this.tokenize(text);
+    const freq = new Map();
+    for (const t of tokens) freq.set(t, (freq.get(t) || 0) + 1);
+    const tt = this.tokenize((doc.title && (doc.title.ar || doc.title.en)) || '');
+    e._f = {
+      raw: text,
+      tokens,
+      tokenSet: new Set(tokens),
+      /* v1.6.46: light suffix stems (plurals, attached pronouns) for word matching */
+      stemSet: new Set(tokens.map(t => this.stem(t))),
+      titleStems: tt.map(t => this.stem(t)),
+      tokenFreq: freq,
+      titleNorm: tt.join(' '),
+      titleTokens: tt,
+      headTokens: this.tokenize(String(text).split(/\r?\n/).filter(l => /^#{1,6}\s/.test(l)).join('\n')),
+      articles: (doc.articles || []).map(a => {
+        const at = `${a.num || ''} ${(a.title && (a.title.ar || a.title.en)) || ''} ${a.text || ''}`;
+        const atokens = this.tokenize(at);
+        const afreq = new Map();
+        for (const t of atokens) afreq.set(t, (afreq.get(t) || 0) + 1);
+        return { num: a.num, tokens: atokens, tokenSet: new Set(atokens), tokenFreq: afreq };
+      })
+    };
+    return e._f;
+  },
+
+  /* corpus statistics for BM25-style IDF ranking (needs every document filled) */
+  ensureStats() {
+    if (this._statsReady) return;
+    let len = 0;
     const df = new Map();
-    this.index.forEach(e => { e.tokenSet.forEach(t => df.set(t, (df.get(t) || 0) + 1)); });
+    for (const e of this.index) {
+      if (!e._f) this.fillEntry(e);
+      len += e._f.tokens.length;
+      e._f.tokenSet.forEach(t => df.set(t, (df.get(t) || 0) + 1));
+    }
+    this.N = this.index.length;
+    this.avgLen = len / (this.N || 1);
     this.df = df;
+    this._statsReady = true;
+  },
+
+  get indexReady() { return !!this._statsReady; },
+
+  /* background warm-up in ~10 ms slices; Retrieval warms after the index */
+  scheduleWarm() {
+    const gen = this._gen;
+    if (typeof setTimeout !== 'function') return;
+    const idle = (fn) => (typeof requestIdleCallback === 'function') ? requestIdleCallback(fn, { timeout: 200 }) : setTimeout(fn, 15);
+    const step = () => {
+      if (gen !== this._gen || this._statsReady) return;
+      const t0 = Date.now();
+      while (this._warmPos < this.index.length && Date.now() - t0 < 10) {
+        const e = this.index[this._warmPos++];
+        if (!e._f) this.fillEntry(e);
+      }
+      if (this._warmPos < this.index.length) { idle(step); return; }
+      this.ensureStats();
+      if (typeof Retrieval !== 'undefined' && Retrieval.warm) Retrieval.warm();
+      if (typeof document !== 'undefined' && document.dispatchEvent && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('daaix:index-ready'));
+    };
+    if (this.index.length) setTimeout(step, 30);
   },
 
   docText(doc) {
@@ -83,13 +153,8 @@ const KB = {
   /* v1.6.24: full Arabic normalization — diacritics, tatweel, alef/hamza
      forms, final yaa/alef maqsura, taa marbuta, waw/yaa hamza forms. */
   normChars(s) {
-    return String(s).toLowerCase()
-      .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
-      .replace(/\u0649/g, '\u064A')
-      .replace(/\u0624/g, '\u0648')
-      .replace(/\u0626/g, '\u064A')
-      .replace(/\u0629/g, '\u0647');
+    /* v1.6.57: one pass instead of six (the hottest function at start-up) */
+    return String(s).toLowerCase().replace(KB_NORM_RE, (c) => KB_NORM_MAP[c] || '');
   },
 
   tokenize(text) {
@@ -163,11 +228,13 @@ const KB = {
   /* v1.6.24: BM25-style ranking with IDF so rare legal terms outweigh
      common words; field boosts for title and markdown headings. */
   idf(t) {
+    if (!this._statsReady) this.ensureStats();
     const df = (this.df && this.df.get(t)) || 0;
     return Math.log(1 + (((this.N || 1) - df + 0.5) / (df + 0.5)));
   },
 
   bm25(qTokens, entry) {
+    if (!this._statsReady) this.ensureStats();
     const k1 = 1.2, b = 0.75;
     const len = entry.tokens.length || 1;
     const freq = entry.tokenFreq || null;
@@ -351,10 +418,13 @@ const KB = {
   seqPositions(list, q) {
     const out = [];
     if (!q.length || list.length < q.length) return out;
-    for (let i = 0; i + q.length <= list.length; i++) {
-      let k = 0;
-      while (k < q.length && this.wEq(list[i + k], q[k])) k++;
-      if (k === q.length) out.push(i);
+    const q0 = q[0], n = q.length;
+    for (let i = 0; i + n <= list.length; i++) {
+      const t = list[i];
+      if (t !== q0 && !(t.length > q0.length && t.endsWith(q0) && this.wEq(t, q0))) continue;
+      let k = 1;
+      while (k < n && (list[i + k] === q[k] || this.wEq(list[i + k], q[k]))) k++;
+      if (k === n) out.push(i);
     }
     return out;
   },
@@ -370,6 +440,7 @@ const KB = {
       if (qset.has(w)) { cnt.set(w, (cnt.get(w) || 0) + 1); if (cnt.get(w) === 1) have++; }
       while (have === need) {
         best = Math.min(best, r - l + 1);
+        if (best <= need) return best;
         const x = list[l];
         if (qset.has(x)) { cnt.set(x, cnt.get(x) - 1); if (cnt.get(x) === 0) have--; }
         l++;
@@ -407,10 +478,9 @@ const KB = {
     const all = words === qTokens.length;
     let occ = 0, headOcc = 0, win = Infinity;
     if (all) {
-      const st = entry.stemList || (entry.stemList = entry.tokens.map(t => this.stem(t)));
       occ = this.seqPositions(entry.tokens, qTokens).length;
       if (occ) headOcc = this.headTokens(entry).reduce((n, h) => n + this.seqPositions(h, qTokens).length, 0);
-      else win = this.minWindow(st, qset);
+      else win = null; /* computed only when two such documents are compared */
     }
     const res = (rank, tier) => ({ rank, tier, words, occ, headOcc, extra, stemOnly: titleStemOnly, pos: tPos.length ? tPos[0] : 99, win });
     if (tPos.length && extra === 0) return res(1, 1);
@@ -446,7 +516,9 @@ const KB = {
       const da = A.occ / Math.sqrt(a.entry.tokens.length || 1), db = B.occ / Math.sqrt(b.entry.tokens.length || 1);
       if (db !== da) return db - da;
     } else if (A.rank === 7) {
-      if (A.win !== B.win) return A.win - B.win;
+      const wv = (h) => h.st.win != null ? h.st.win : (h.st.win = this.minWindow(h.entry.stemList || (h.entry.stemList = h.entry.tokens.map(t => this.stem(t))), new Set(h.qs)));
+      const wa = wv(a), wb = wv(b);
+      if (wa !== wb) return wa - wb;
     } else {
       const ra = A.words / n, rb = B.words / n;
       if (rb !== ra) return rb - ra;
@@ -465,6 +537,7 @@ const KB = {
   search(query, limit = 2000, opts = {}) {
     const qTokens = this.tokenize(query);
     if (!qTokens.length) return [];
+    this.ensureStats();
     const phrase = qTokens.join(' ');
     const qStemList = qTokens.map(t => this.stem(t));
     const kbIds = opts && opts.kbIds ? opts.kbIds : null;
@@ -474,7 +547,7 @@ const KB = {
       const st = this.searchTier(entry, qTokens, phrase, qStemList);
       if (!st) continue;
       const bm = this.bm25(qTokens, entry);
-      scored.push({ entry, st, bm });
+      scored.push({ entry, st, bm, qs: qStemList });
     }
     const n = qTokens.length || 1;
     scored.sort((a, b) => this.compareHits(a, b, n));
@@ -483,24 +556,26 @@ const KB = {
     const qStems = new Set(qStemList);
     let totalMatches = 0;
     scored.forEach(s => {
-      const st = s.entry.stemList || (s.entry.stemList = s.entry.tokens.map(t => this.stem(t)));
-      let m = s.st.occ || this.seqPositions(st, qStemList).length;
-      if (!m) for (const t of st) if (qStems.has(t)) m++;
+      let m = s.st.occ;
+      if (!m) { const st = s.entry.stemList || (s.entry.stemList = s.entry.tokens.map(t => this.stem(t))); for (const t of st) if (qStems.has(t)) m++; }
       s.matches = Math.max(1, m);
       totalMatches += s.matches;
     });
+    /* v1.6.57: excerpts, highlights and the matched article are computed only for the
+       results actually shown (lazy getters) — building them for thousands of results was
+       most of the search time */
+    const self = this;
+    const lang = (typeof I18n !== 'undefined' && I18n.lang) || 'ar';
     const hits = scored.slice(0, limit).map(({ entry, st, bm, matches }) => {
-      const excerpt = this.makeExcerpt(entry.raw, qTokens);
-      const lang = (typeof I18n !== 'undefined' && I18n.lang) || 'ar';
-      const title = entry.doc.title[lang] || entry.doc.title.ar || entry.doc.title.en || '';
-      return {
-        doc: entry.doc, kbName: entry.kbName, score: bm.score, base: st.tier, tier: st.tier, rank: st.rank, extra: st.extra,
-        titleHtml: this.highlightExcerpt(title, qTokens),
-        excerpt, snippet: excerpt || this.snippetFor(entry.text, qTokens),
-        excerptHtml: this.highlightExcerpt(excerpt, qTokens),
-        articleNum: this.findArticle(entry, qTokens),
-        matches
-      };
+      const h = { doc: entry.doc, kbName: entry.kbName, score: bm.score, base: st.tier, tier: st.tier, rank: st.rank, extra: st.extra, matches };
+      const memo = {};
+      const lazy = (k, fn) => Object.defineProperty(h, k, { enumerable: true, configurable: true, get() { return k in memo ? memo[k] : (memo[k] = fn()); } });
+      lazy('titleHtml', () => { const t = entry.doc.title[lang] || entry.doc.title.ar || entry.doc.title.en || ''; return self.highlightExcerpt(t, qTokens); });
+      lazy('excerpt', () => self.makeExcerpt(entry.raw, qTokens));
+      lazy('snippet', () => h.excerpt || self.snippetFor(entry.text, qTokens));
+      lazy('excerptHtml', () => self.highlightExcerpt(h.excerpt, qTokens));
+      lazy('articleNum', () => self.findArticle(entry, qTokens));
+      return h;
     });
     /* v1.6.43: the REAL total of matches — the result count is no longer a fixed number */
     hits.total = scored.length;

@@ -2009,3 +2009,33 @@ h2.tool-title { font-size: 20px; margin: 0 0 6px; }
 /* v1.6.56: finer result groups + Enter hint */
 .sr-group .sr-group-n { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--bg3); border-radius: 999px; padding: 0 8px; margin-inline-start: 6px; }
 .sr-enter-hint { font-size: 12.5px; color: var(--accent); margin-top: 6px; }
+
+/* ============================================================
+   v1.6.57 — consistent document text: one size, one line height, one paragraph
+   rhythm and justified lines for paragraphs, numbered / lettered clauses, lists,
+   quotes and article cards (headings keep their own scale and stay start-aligned).
+   ============================================================ */
+#docBody { --md-lh: 2; line-height: var(--md-lh); }
+#docBody p, #docBody li, #docBody blockquote, #docBody .num-p, #docBody .lit-p,
+#docBody .num-p-text, #docBody .lit-p-text, #docBody .article-card .art-text,
+#docBody .fold-body, #docBody .doc-summary {
+  font-size: var(--md-base, 15.5px) !important;
+  line-height: var(--md-lh) !important;
+  text-align: justify;
+  text-justify: inter-word;
+  text-align-last: start;
+  overflow-wrap: break-word;
+  word-spacing: normal;
+  letter-spacing: normal;
+}
+#docBody p, #docBody .num-p, #docBody .lit-p { margin: 0 0 10px !important; }
+#docBody ul, #docBody ol { margin: 0 0 10px; padding-inline-start: 26px; }
+#docBody li { margin: 0 0 4px; }
+#docBody blockquote { margin: 0 0 10px; }
+#docBody .num-p, #docBody .lit-p { align-items: baseline; }
+#docBody .num-p-num, #docBody .lit-p-num { min-width: 2.2em; }
+#docBody .lit-p { padding-inline-start: 2.2em; }
+#docBody .article-card { padding: 14px 18px; }
+#docBody .article-card .anum { font-size: calc(var(--md-base, 15.5px) + 1px); line-height: 1.7; }
+#docBody td, #docBody th { text-align: start; line-height: 1.8; }
+.account-area .account-subscribe { width: 100%; margin-bottom: 8px; }

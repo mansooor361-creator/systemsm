@@ -382,7 +382,8 @@ Object.assign(I18N.ar, {
   aiRecords: 'السجلات', wikiNotFound: 'لم يُعثر على الوثيقة',
   srGrpExact: 'العنوان مطابق للنص المبحوث عنه', srGrpTitlePhrase: 'العنوان يتضمن النص — الأقل زيادة أولًا', srGrpTitleWords: 'العنوان يتضمن كلمات البحث',
   srGrpHeading: 'النص في عناوين المواد والأبواب', srGrpBody: 'النص في المتن — الأكثر تكرارًا أولًا', srGrpBodyWords: 'كلمات البحث في المتن — الأقرب تجاورًا أولًا',
-  srEnterHint: 'اضغط Enter لعرض نتائج النص الجديد'
+  srEnterHint: 'اضغط Enter لعرض نتائج النص الجديد',
+  subscribe: 'الاشتراك', subscribeSoon: 'صفحة الاشتراك على الموقع ستُربط قريبًا'
 });
 Object.assign(I18N.en, {
   setNavTraining: 'Agent training', setDescTraining: 'How the agents are trained: human-reviewed gold examples, training patterns the agents invent from questions and the knowledge base, continuous evaluation, a glossary, a vector index and fine-tuning export.',
@@ -390,7 +391,8 @@ Object.assign(I18N.en, {
   aiRecords: 'Records', wikiNotFound: 'Document not found',
   srGrpExact: 'Title is exactly the searched text', srGrpTitlePhrase: 'Title contains the text — least added first', srGrpTitleWords: 'Title contains the search words',
   srGrpHeading: 'Text in article and chapter headings', srGrpBody: 'Text in the content — most frequent first', srGrpBodyWords: 'Search words in the content — closest together first',
-  srEnterHint: 'Press Enter to show results for the new text'
+  srEnterHint: 'Press Enter to show results for the new text',
+  subscribe: 'Subscribe', subscribeSoon: 'The subscription page on the website will be linked soon'
 });
 
 const I18n = {

@@ -37,6 +37,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     title: 'DaAIx',
+    show: false,
     backgroundColor: '#0f1420',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
@@ -49,6 +50,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  /* v1.6.57: show the window when the first frame is painted (no blank flash) */
+  mainWindow.once('ready-to-show', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show(); });
+  setTimeout(() => { if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show(); }, 4000);
 
   mainWindow.on('resize', saveBounds);
   mainWindow.on('move', saveBounds);
@@ -60,9 +64,14 @@ function createWindow() {
   });
 }
 
+/* v1.6.57: window bounds are saved once the move / resize settles, not on every event */
+let boundsTimer = null;
 function saveBounds() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (!mainWindow.isMinimized()) store.set('windowBounds', mainWindow.getBounds());
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow.isMinimized()) store.set('windowBounds', mainWindow.getBounds());
+  }, 500);
 }
 
 Menu.setApplicationMenu(null);
@@ -92,6 +101,8 @@ if (!app.requestSingleInstanceLock()) {
     } catch (_) {}
     try { dialog.showErrorBox('DaAIx', String((err && err.message) || err)); } catch (_) {}
   });
+
+  app.on('before-quit', () => { try { store.flushNow(); } catch { /* ignore */ } });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
@@ -330,12 +341,15 @@ ipcMain.handle('kb:deleteDownloaded', (_e, kbId) => {
   try { if (fs.existsSync(file)) fs.rmSync(file); return { ok: true }; }
   catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
-ipcMain.handle('kb:loadDownloaded', () => {
+/* v1.6.57: read the knowledge bases asynchronously so the main process stays responsive */
+ipcMain.handle('kb:loadDownloaded', async () => {
   const dir = path.join(app.getPath('userData'), 'kb');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter(f => f.endsWith('.json'))
-    .map(f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } })
-    .filter(Boolean);
+  let files = [];
+  try { files = (await fs.promises.readdir(dir)).filter(f => f.endsWith('.json')); } catch { return []; }
+  const out = await Promise.all(files.map(async f => {
+    try { return JSON.parse(await fs.promises.readFile(path.join(dir, f), 'utf8')); } catch { return null; }
+  }));
+  return out.filter(Boolean);
 });
 
 ipcMain.handle('kb:checkUpdates', async () => {

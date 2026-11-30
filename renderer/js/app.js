@@ -816,10 +816,26 @@ const App = {
     document.getElementById('drawerOverlay').classList.add('hidden');
   },
 
+  /* v1.6.57: subscription page on the website — set the address here (or in the
+     settings key «subscriptionUrl») once the page is live */
+  SUBSCRIBE_URL: '',
+
+  openSubscription() {
+    const url = String(this.settings.subscriptionUrl || this.SUBSCRIBE_URL || '').trim();
+    if (/^https:\/\//i.test(url)) window.daaix.openExternal(url);
+    else this.toast(I18n.t('subscribeSoon'));
+  },
+
   renderAccount() {
     const area = document.getElementById('accountArea');
     const acc = this.settings.account;
     area.innerHTML = '';
+    const sub = document.createElement('button');
+    sub.className = 'primary account-subscribe';
+    sub.id = 'btnSubscribe';
+    sub.textContent = I18n.t('subscribe');
+    sub.onclick = () => this.openSubscription();
+    area.appendChild(sub);
     if (acc && acc.email) {
       const p = document.createElement('p');
       p.className = 'account-email';
@@ -2396,7 +2412,12 @@ const App = {
        then narrows by knowledge base and by document type, each with its count */
     const enabled = new Set(KB.kbs.filter(k => this.kbIsOn(k.id)).map(k => k.id));
     const scope = { kbIds: enabled };
-    const all = this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope);
+    /* v1.6.57: the same search (filter chips, knowledge-base switch, back ‹) reuses the
+       ranked list instead of searching every document again */
+    const key = [this.searchMode, query, [...enabled].sort().join(','), KB._gen || 0].join('\u0001');
+    const all = (this._srCache && this._srCache.key === key) ? this._srCache.all
+      : (this.searchMode === 'semantic' ? KB.searchSemantic(query, 2000, scope) : KB.search(query, 2000, scope));
+    this._srCache = { key, all };
     this._srTotal = (all && all.total != null) ? all.total : all.length;
     if (!this.searchKb || (this.searchKb !== 'all' && !all.some(r => r.doc.kbId === this.searchKb))) this.searchKb = 'all';
     const inKb = this.searchKb === 'all' ? all : all.filter(r => r.doc.kbId === this.searchKb);
