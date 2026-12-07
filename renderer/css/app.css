@@ -1222,13 +1222,12 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
   margin-bottom: 10px; font-size: 12px; color: var(--muted);
 }
 .layer-trace .lt-step {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: baseline; gap: 4px;
   padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg3);
-  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.6;
 }
 .layer-trace .lt-step b { font-weight: 600; color: var(--text); }
-.layer-trace .lt-step + .lt-step::before { content: '\2039'; margin-inline-end: 6px; color: var(--muted); }
-[dir="ltr"] .layer-trace .lt-step + .lt-step::before { content: '\203a'; }
+.layer-trace .lt-sep { color: var(--muted); font-size: 11px; padding: 0 1px; }
 .layer-trace .lt-daaix { border-color: var(--accent); }
 .layer-trace .lt-daaix b { color: var(--accent); }
 

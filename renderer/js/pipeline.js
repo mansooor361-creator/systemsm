@@ -313,6 +313,13 @@ const DaAIx = {
       s.querySelector('b').textContent = L(def.label);
       s.appendChild(document.createTextNode(text));
       if (title) s.title = title;
+      if (bar.children.length) {
+        const sep = document.createElement('span');
+        sep.className = 'lt-sep';
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = ar ? '\u2190' : '\u2192';
+        bar.appendChild(sep);
+      }
       bar.appendChild(s);
     };
     step('daaix', '');
