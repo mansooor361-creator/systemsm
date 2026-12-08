@@ -299,7 +299,8 @@ const Agents = {
 
   projectMarkdown(p) {
     const ctx = (p.context || []).map(c => '- ' + c).join('\n');
-    return ['# ' + p.name, '', p.description || '', '', '## \u0627\u0644\u0633\u064a\u0627\u0642 \u0627\u0644\u0645\u0631\u062a\u0628\u0637', ctx || '- \u2014', ''].join('\n');
+    const kbs = (p.kbIds || []).map(id => { const kb = (typeof KB !== 'undefined') && KB.kbs.find(k => k.id === id); return '- ' + (kb ? (kb.name.ar || kb.name.en) : id); }).join('\n');
+    return ['# ' + p.name, '', p.description || '', '', '## \u0627\u0644\u0633\u064a\u0627\u0642 \u0627\u0644\u0645\u0631\u062a\u0628\u0637', ctx || '- \u2014', '', '## \u0642\u0648\u0627\u0639\u062f \u0627\u0644\u0645\u0639\u0631\u0641\u0629', kbs || '- \u0627\u0644\u0643\u0644', ''].join('\n');
   },
 
   async saveProjectToDisk(p) {
@@ -307,12 +308,19 @@ const Agents = {
     try { await window.daaix.projectsSave(p.name, this.projectMarkdown(p), p.instructions || ''); } catch (e) { /* disk unavailable */ }
   },
 
-  async saveProject(name, description, instructions) {
+  /* Layer 5 (Projects): a project = instructions + the KBs/documents it may read + a default skill/agent */
+  async saveProject(name, description, instructions, extra) {
     const list = this.settings().assistantProjects = this.settings().assistantProjects || [];
     let p = list.find(x => x.name === name);
-    if (!p) { p = { id: 'proj-' + Date.now(), name, description: '', instructions: '', context: [] }; list.push(p); }
+    if (!p) { p = { id: 'proj-' + Date.now(), name, description: '', instructions: '', context: [], kbIds: [], docIds: [], defaultSkill: '', agent: '' }; list.push(p); }
     p.description = description || '';
     p.instructions = instructions || '';
+    if (extra) {
+      if (Array.isArray(extra.kbIds)) p.kbIds = extra.kbIds.slice();
+      if (Array.isArray(extra.docIds)) p.docIds = extra.docIds.slice();
+      if (extra.defaultSkill !== undefined) p.defaultSkill = extra.defaultSkill || '';
+      if (extra.agent !== undefined) p.agent = extra.agent || '';
+    }
     if (window.daaix && window.daaix.settingsSet) await window.daaix.settingsSet({ assistantProjects: list });
     await this.saveProjectToDisk(p);
     return p;
@@ -326,22 +334,29 @@ const Agents = {
     if (this.project === name) this.project = null;
   },
 
-  systemInstructions() {
+  /* Layer 1 (DaAIx): base rules + work mode + memory. Project instructions belong to layer 5. */
+  baseInstructions() {
     const lang = I18n.lang;
     const parts = [SYSTEM_RULES[lang] || SYSTEM_RULES.ar];
     const mode = ASSISTANT_MODES.find(m => m.id === this.mode);
     if (mode && mode.instructions && mode.instructions[lang]) parts.push(mode.instructions[lang]);
-    const p = this.currentProject();
-    if (p && p.instructions) parts.push((lang === 'ar' ? '\u062a\u0639\u0644\u064a\u0645\u0627\u062a \u0627\u0644\u0645\u0634\u0631\u0648\u0639 (' + p.name + '):\n' : 'Project instructions (' + p.name + '):\n') + p.instructions);
     const mem = this.assistantMemory();
     if (mem.recent && mem.recentList && mem.recentList.length) {
       const lines = mem.recentList.slice(0, mem.maxRecent || 30).map(r => '- ' + r.title + (r.summary ? ': ' + r.summary : ''));
-      parts.push((lang === 'ar' ? '\u0645\u062d\u0627\u062f\u0627\u062a\u062d \u062d\u062f\u064a\u062b\u0629:\n' : 'Recent conversations:\n') + lines.join('\n'));
+      parts.push((lang === 'ar' ? 'محادثات حديثة:\n' : 'Recent conversations:\n') + lines.join('\n'));
     }
     if (mem.saved && mem.savedList && mem.savedList.length) {
       const lines = mem.savedList.map(r => '- ' + r.text);
-      parts.push((lang === 'ar' ? '\u0630\u0643\u0631\u064a\u0627\u062a \u0645\u062d\u0641\u0648\u0638\u0629:\n' : 'Saved memories:\n') + lines.join('\n'));
+      parts.push((lang === 'ar' ? 'ذكريات محفوظة:\n' : 'Saved memories:\n') + lines.join('\n'));
     }
+    return parts.join('\n\n');
+  },
+
+  systemInstructions() {
+    const lang = I18n.lang;
+    const parts = [this.baseInstructions()];
+    const p = this.currentProject();
+    if (p && p.instructions) parts.push((lang === 'ar' ? 'تعليمات المشروع (' + p.name + '):\n' : 'Project instructions (' + p.name + '):\n') + p.instructions);
     return parts.join('\n\n');
   },
 
@@ -406,7 +421,7 @@ const Agents = {
       name: sk.label.en, instructions: sk.prompt.en
     }));
     const custom = ((typeof App !== 'undefined' && App.settings && App.settings.customSkills) || [])
-      .map(sk => ({ id: sk.id, icon: '\u2728', agent: sk.agent, model: sk.model || '', name: sk.name, description: sk.description || '', instructions: sk.instructions || '' }));
+      .map(sk => ({ id: sk.id, icon: '\u2728', agent: sk.agent, model: sk.model || '', name: sk.name, description: sk.description || '', instructions: sk.instructions || '', automation: sk.automation || '', tools: Array.isArray(sk.tools) ? sk.tools : undefined }));
     return builtin.concat(custom);
   },
 
@@ -436,79 +451,55 @@ const Agents = {
     const ws = document.getElementById('agentWorkspace');
     ws.innerHTML = '';
 
-    /* full-page classic topbar: mode picker + project picker + project actions */
+    /* full-page topbar in layer order: Agent › Mode › Project (+ project form) */
     const top = document.createElement('div');
     top.className = 'agent-topbar';
-    const modeSel = document.createElement('select');
-    modeSel.id = 'agentModeSelect';
-    modeSel.title = I18n.t('modePick');
-    ASSISTANT_MODES.forEach(m => {
+    const ar = I18n.lang === 'ar';
+    const mkSel = (id, title) => { const el = document.createElement('select'); el.id = id; el.title = title; return el; };
+    const addOpt = (sel, value, text, selected) => {
       const o = document.createElement('option');
-      o.value = m.id;
-      o.textContent = (m.id === 'legal' ? '\u2696 ' : '') + (m.label[I18n.lang] || m.label.ar);
-      if (this.mode === m.id) o.selected = true;
-      modeSel.appendChild(o);
-    });
+      o.value = value; o.textContent = text; if (selected) o.selected = true;
+      sel.appendChild(o);
+    };
+
+    const agentSel = mkSel('agentSelect', ar ? 'الوكيل' : 'Agent');
+    const vis = this.visible();
+    if (!vis.some(a => a.id === this.current)) this.current = (vis[0] || AGENTS[0]).id;
+    vis.forEach(a => addOpt(agentSel, a.id, a.icon + ' ' + (a.label[I18n.lang] || a.label.ar), this.current === a.id));
+    agentSel.onchange = () => { this.current = agentSel.value; };
+    top.appendChild(agentSel);
+
+    const modeSel = mkSel('agentModeSelect', I18n.t('modePick'));
+    ASSISTANT_MODES.forEach(m => addOpt(modeSel, m.id, (m.id === 'legal' ? '⚖ ' : '') + (m.label[I18n.lang] || m.label.ar), this.mode === m.id));
     modeSel.onchange = () => { this.mode = modeSel.value; };
     top.appendChild(modeSel);
 
-    const projSel = document.createElement('select');
-    projSel.id = 'agentProjectSelect';
-    projSel.title = I18n.t('projPick');
-    const none = document.createElement('option');
-    none.value = '';
-    none.textContent = '\u2014 ' + I18n.t('projNone') + ' \u2014';
-    projSel.appendChild(none);
-    this.projects().forEach(p => {
-      const o = document.createElement('option');
-      o.value = p.name;
-      o.textContent = p.name;
-      if (this.project === p.name) o.selected = true;
-      projSel.appendChild(o);
-    });
-    projSel.onchange = () => { this.project = projSel.value || null; };
+    const projSel = mkSel('agentProjectSelect', I18n.t('projPick'));
+    addOpt(projSel, '', '— ' + I18n.t('projNone') + ' —', !this.project);
+    this.projects().forEach(p => addOpt(projSel, p.name, p.name, this.project === p.name));
+    projSel.onchange = () => {
+      this.project = projSel.value || null;
+      const p = this.currentProject();
+      if (p && p.agent && this.visible().some(a => a.id === p.agent)) this.current = p.agent;
+      this.render();
+    };
     top.appendChild(projSel);
 
-    const bNew = document.createElement('button');
-    bNew.id = 'btnProjectNew';
-    bNew.className = 'ghost-btn';
-    bNew.textContent = '+ ' + I18n.t('projNew');
-    bNew.onclick = async () => {
-      const name = (window.prompt(I18n.t('projName')) || '').trim();
-      if (!name) return;
-      const instr = (window.prompt(I18n.t('projInstr')) || '').trim();
-      await this.saveProject(name, '', instr);
-      this.project = name;
-      this.render();
-    };
-    top.appendChild(bNew);
-
-    const bEdit = document.createElement('button');
-    bEdit.id = 'btnProjectEdit';
-    bEdit.className = 'ghost-btn';
-    bEdit.textContent = I18n.t('projSave');
-    bEdit.onclick = async () => {
-      if (!this.project) return;
-      const p = this.currentProject();
-      const instr = (window.prompt(I18n.t('projInstr'), p ? p.instructions : '') || '').trim();
-      if (instr === null || instr === '') return;
-      await this.saveProject(this.project, p ? p.description : '', instr);
-      this.render();
-    };
-    top.appendChild(bEdit);
-
-    const bDel = document.createElement('button');
-    bDel.id = 'btnProjectDelete';
-    bDel.className = 'ghost-btn';
-    bDel.textContent = '\u00d7 ' + I18n.t('projDelete');
-    bDel.onclick = async () => {
+    const mkBtn = (id, text, fn) => { const b = document.createElement('button'); b.id = id; b.className = 'ghost-btn'; b.textContent = text; b.onclick = fn; top.appendChild(b); return b; };
+    mkBtn('btnProjectNew', '+ ' + I18n.t('projNew'), () => this.openProjectForm(null));
+    mkBtn('btnProjectEdit', I18n.t('projSave'), () => { if (this.project) this.openProjectForm(this.currentProject()); });
+    mkBtn('btnProjectDelete', '× ' + I18n.t('projDelete'), async () => {
       if (!this.project) return;
       await this.deleteProject(this.project);
       this.render();
-    };
-    top.appendChild(bDel);
+    });
 
     ws.appendChild(top);
+
+    const form = document.createElement('div');
+    form.id = 'projectForm';
+    form.className = 'project-form hidden';
+    ws.appendChild(form);
 
     const log = document.createElement('div');
     log.id = 'agentLog';
@@ -598,6 +589,40 @@ const Agents = {
     this.restoreLog(log);
   },
 
+  /* Layer 5 editor: name, instructions, KBs in scope, default skill, default agent (no window.prompt — unsupported in Electron) */
+  openProjectForm(p) {
+    const form = document.getElementById('projectForm');
+    if (!form) return;
+    const ar = I18n.lang === 'ar';
+    const kbIds = (p && p.kbIds) || [];
+    const kbRows = KB.kbs.map(kb => `<label class="pf-kb"><input type="checkbox" value="${esc(kb.id)}"${kbIds.includes(kb.id) ? ' checked' : ''}> ${esc(kb.name[I18n.lang] || kb.name.ar)}</label>`).join('');
+    const skillOpts = this.allSkills().map(sk => `<option value="${esc(sk.id)}"${p && p.defaultSkill === sk.id ? ' selected' : ''}>${esc(sk.name)}</option>`).join('');
+    const agentOpts = this.visible().map(a => `<option value="${esc(a.id)}"${p && p.agent === a.id ? ' selected' : ''}>${esc(a.icon + ' ' + (a.label[I18n.lang] || a.label.ar))}</option>`).join('');
+    form.innerHTML = `
+      <label>${esc(I18n.t('projName').replace(/:$/, ''))}<input id="pfName" type="text" value="${esc(p ? p.name : '')}"${p ? ' readonly' : ''}></label>
+      <label>${esc(I18n.t('projInstr').replace(/:$/, ''))}<textarea id="pfInstr" rows="3">${esc(p ? p.instructions || '' : '')}</textarea></label>
+      <fieldset><legend>${ar ? 'قواعد المعرفة في نطاق المشروع (اتركها فارغة = الكل)' : 'Knowledge bases in scope (none = all)'}</legend>${kbRows}</fieldset>
+      <div class="pf-row">
+        <label>${ar ? 'الوكيل الافتراضي' : 'Default agent'}<select id="pfAgent"><option value="">—</option>${agentOpts}</select></label>
+        <label>${ar ? 'المهارة الافتراضية' : 'Default skill'}<select id="pfSkill"><option value="">—</option>${skillOpts}</select></label>
+      </div>
+      <div class="pf-actions"><button id="pfSave" class="primary">${esc(I18n.t('projSave'))}</button><button id="pfCancel" class="ghost-btn">${esc(I18n.t('discardEdits'))}</button></div>`;
+    form.classList.remove('hidden');
+    form.querySelector('#pfCancel').onclick = () => form.classList.add('hidden');
+    form.querySelector('#pfSave').onclick = async () => {
+      const name = form.querySelector('#pfName').value.trim();
+      if (!name) { form.querySelector('#pfName').focus(); return; }
+      const picked = [...form.querySelectorAll('.pf-kb input:checked')].map(i => i.value);
+      await this.saveProject(name, p ? p.description : '', form.querySelector('#pfInstr').value.trim(), {
+        kbIds: picked, defaultSkill: form.querySelector('#pfSkill').value, agent: form.querySelector('#pfAgent').value
+      });
+      this.project = name;
+      const np = this.currentProject();
+      if (np && np.agent) this.current = np.agent;
+      this.render();
+    };
+  },
+
   renderCmdPopup(input, popup) {
     popup.innerHTML = '';
     this.commands().forEach(c => {
@@ -629,13 +654,17 @@ const Agents = {
         }
       });
     } else {
+      const proj = this.currentProject();
+      const bound = proj && proj.kbIds && proj.kbIds.length ? proj.kbIds : null;
       KB.kbs.forEach(kb => {
+        if (bound && !bound.includes(kb.id)) return;
         const name = kb.name[I18n.lang] || kb.name.ar;
         if (!q || name.toLowerCase().includes(q)) {
           items.push({ type: 'kb', id: kb.id, label: `📚 ${name}`, sub: I18n.t('ctxKb') });
         }
       });
       KB.index.forEach(e => {
+        if (bound && !bound.includes(e.kbId)) return;
         const name = e.doc.title[I18n.lang] || e.doc.title.ar || e.doc.title.en;
         if (!q || name.toLowerCase().includes(q)) {
           items.push({ type: 'doc', id: e.doc.id, label: `📄 ${name}`, sub: I18n.docTypeName(e.doc.type) });
@@ -694,6 +723,7 @@ const Agents = {
       log.appendChild(qEl);
       const aEl = document.createElement('div');
       aEl.className = 'chat-a';
+      if (entry.trace && typeof DaAIx !== 'undefined') aEl.appendChild(DaAIx.traceElement(entry.trace));
       this.appendAnswer(aEl, entry.md, entry.sources || []);
       log.appendChild(aEl);
     });
@@ -752,7 +782,6 @@ const Agents = {
     if (sendBtn) sendBtn.classList.remove('ready');
     if (stopBtn) stopBtn.classList.remove('hidden');
     const log = document.getElementById('agentLog');
-    const agent = this.get(this.current);
 
     const qEl = document.createElement('div');
     qEl.className = 'chat-q';
@@ -765,46 +794,32 @@ const Agents = {
     log.appendChild(out);
     log.scrollTop = log.scrollHeight;
 
-    const skillChip = this.context.find(c => c.type === 'skill');
-    const skill = skillChip ? this.skillById(skillChip.id) : null;
-    if (skill) this.current = skill.agent;
-
-    const scopeIds = this.contextScopeIds();
-    const kbRes = Retrieval.extractiveAnswer(msg, { scopeDocIds: scopeIds, topK: 10 });
-
-    let external = [];
-    const connectors = ((window.daaixSettings || {}).connectors || []).filter(c => c.enabled !== false && c.url);
-    for (const c of connectors) {
-      try {
-        const res = await window.daaix.netPost(c.url, c.apiKey || '', { query: msg });
-        if (res && res.answer) external.push({ name: c.name || c.url, answer: String(res.answer) });
-      } catch (e) { /* connector offline: skip */ }
-    }
-
-    let llm = this.activeLlm();
-    if (skill && skill.model) llm = Object.assign({}, llm, { model: skill.model });
-    const auto = skill && skill.automation ? skill.automation + '\n\n' : '';
-    const fullMsg = skill && skill.instructions ? auto + skill.instructions + '\n\n' + msg : (auto ? auto + msg : msg);
-    let result;
-    if (llm.apiKey && llm.baseUrl) {
-      result = await this.llmRun(agent, { message: fullMsg }, fullMsg, kbRes, external);
-    } else {
-      result = this.extractiveRun(agent, { message: fullMsg }, kbRes, external);
-    }
+    /* DaAIx → Agent → Tools → Skills → Projects → Knowledge bases */
+    const result = await DaAIx.run({
+      message: msg,
+      agentId: this.current,
+      context: this.context.slice(),
+      mode: this.mode,
+      history: (this.sessions[this.current] || []).slice(-6)
+    });
+    this.current = result.agentId || this.current;
+    const agentSel = document.getElementById('agentSelect');
+    if (agentSel) agentSel.value = this.current;
 
     if (this.stopRequested && out.querySelector('.hint')) out.querySelector('.hint').textContent = I18n.t('stopped');
     this.busy = false;
     if (stopBtn) stopBtn.classList.add('hidden');
     if (sendBtn) sendBtn.disabled = false;
     this.rememberSession(msg, result.markdown);
-    const sources = [...new Set((kbRes.citations || []).map(c => c.docTitle))];
+    const sources = result.sources || [];
     this.logs[this.current] = this.logs[this.current] || [];
-    this.logs[this.current].push({ q: msg, md: result.markdown, sources });
+    this.logs[this.current].push({ q: msg, md: result.markdown, sources, trace: result.trace });
     this.sessions[this.current] = this.sessions[this.current] || [];
     this.sessions[this.current].push({ role: 'user', content: msg });
     this.sessions[this.current].push({ role: 'agent', content: result.markdown });
 
     out.innerHTML = '';
+    if (result.trace) out.appendChild(DaAIx.traceElement(result.trace));
     this.appendAnswer(out, result.markdown, sources, result.citations);
     const actions = document.createElement('div');
     actions.className = 'answer-actions';
@@ -829,9 +844,11 @@ const Agents = {
     log.scrollTop = log.scrollHeight;
   },
 
-  extractiveRun(agent, inputs, kbRes, external) {
+  extractiveRun(agent, inputs, kbRes, external, notes) {
+    external = external || [];
+    notes = notes || [];
     const hasKb = (kbRes.passages || []).length > 0;
-    if (!hasKb && !external.length) {
+    if (!hasKb && !external.length && !notes.length) {
       return {
         markdown: `> [!WARNING]\n> ${I18n.t('chatNoAnswer')}`,
         citations: [],
@@ -842,6 +859,10 @@ const Agents = {
     const lines = [];
     (kbRes.passages || []).forEach(p => {
       lines.push(`> ${p.text}`);
+      lines.push('');
+    });
+    notes.forEach(n => {
+      lines.push(`> [!NOTE]\n> ${n}`);
       lines.push('');
     });
     if (external.length) {
@@ -859,27 +880,32 @@ const Agents = {
     return { markdown: lines.join('\n'), citations: kbRes.citations, mode: 'extractive' };
   },
 
-  async llmRun(agent, inputs, brief, kbRes, external) {
+  /* opts (from DaAIx.run): { llm, system, notes, history }. Without opts it still works for App.runSkillOnSelection. */
+  async llmRun(agent, inputs, brief, kbRes, external, opts) {
+    opts = opts || {};
+    external = external || [];
     const lang = I18n.lang;
-    const llm = window.daaixSettings.llm;
+    const llm = opts.llm || this.activeLlm();
+    if (!llm || !llm.apiKey || !llm.baseUrl) return this.extractiveRun(agent, inputs, kbRes, external, opts.notes);
 
-    const context = kbRes.passages.map((p, i) =>
+    const context = (kbRes.passages || []).map((p, i) =>
       `[${i + 1}] (${p.docId}${p.articleNum ? ' — ' + p.articleNum : ''}) ${p.docTitle}\n${p.text}`
     ).join('\n\n');
     const extBlock = external.length
       ? '\n\nEXTERNAL SOURCES (label them as external in the output):\n' + external.map(e => `- (${e.name}): ${e.answer}`).join('\n')
       : '';
+    const toolBlock = (opts.notes || []).length ? '\n\nTOOL RESULTS (estimates — label them as such):\n' + opts.notes.map(n => '- ' + n).join('\n') : '';
 
-    const system = [
+    const system = opts.system || [
       this.systemInstructions(),
       lang === 'ar' ? 'أنت وكيل ذكاء اصطناعي قانوني في منصة DaAIx.' : 'You are a legal AI agent in the DaAIx platform.',
-      lang === 'ar' ? `مهمتك: ${agent.desc.ar}` : `Your task: ${agent.desc.en}`,
+      agent ? (lang === 'ar' ? `مهمتك: ${agent.desc.ar}` : `Your task: ${agent.desc.en}`) : '',
       'STRICT RULES: Use ONLY the provided knowledge-base passages and external sources. Never invent laws, articles, numbers or dates. Cite passages inline with [n]. When the user asks about a specific text or searches for it, quote the matching passage VERBATIM from the context. Answer concisely and directly — no rigid section templates. If the context does not contain the answer, reply exactly with the refusal sentence you are given below.',
       lang === 'ar' ? 'أجب بالعربية الفصحى بصيغة Markdown.' : 'Answer in English in Markdown.',
       `REFUSAL SENTENCE: ${I18n.t('chatNoAnswer')}`
-    ].join('\n');
+    ].filter(Boolean).join('\n');
 
-    const history = (this.sessions[this.current] || []).slice(-6);
+    const history = opts.history || (this.sessions[this.current] || []).slice(-6);
 
     try {
       const res = await fetch(llm.baseUrl.replace(/\/$/, '') + '/chat/completions', {
@@ -891,7 +917,7 @@ const Agents = {
           messages: [
             { role: 'system', content: system },
             ...history.map(m => ({ role: m.role === 'agent' ? 'assistant' : 'user', content: m.content })),
-            { role: 'user', content: `TASK:\n${brief}\n\nKNOWLEDGE BASE CONTEXT:\n${context}${extBlock}` }
+            { role: 'user', content: `TASK:\n${brief}\n\nKNOWLEDGE BASE CONTEXT:\n${context}${toolBlock}${extBlock}` }
           ]
         })
       });
@@ -901,7 +927,7 @@ const Agents = {
       if (!answer) throw new Error('empty');
       return { markdown: answer, citations: kbRes.citations, mode: 'llm' };
     } catch (e) {
-      const fallback = this.extractiveRun(agent, inputs, kbRes, external);
+      const fallback = this.extractiveRun(agent, inputs, kbRes, external, opts.notes);
       fallback.mode = 'extractive-fallback';
       return fallback;
     }

@@ -1497,6 +1497,33 @@ const App = {
     });
   },
 
+  /* v1.7.0: layer 2 → 3 — which agent may use which tool; a switch disables the tool for every agent */
+  renderAgentToolsMatrix() {
+    const box = document.getElementById('agentToolsMatrix');
+    if (!box || typeof DaAIx === 'undefined') return;
+    const off = this.settings.agentToolsOff || {};
+    box.innerHTML = '';
+    DaAIx.tools().forEach(t => {
+      const users = Agents.list().filter(a => (AGENT_TOOLSETS[a.id] || []).includes(t.id))
+        .map(a => a.icon + ' ' + (a.label[I18n.lang] || a.label.ar)).join(' · ');
+      const row = document.createElement('div');
+      row.className = 'cmd-item';
+      row.innerHTML = `
+        <div class="cmd-main">
+          <div class="cmd-name">${esc(t.label[I18n.lang] || t.label.ar)}</div>
+          <div class="cmd-desc">${esc(users || '—')}</div>
+        </div>
+        <label class="switch"><input type="checkbox" data-tool="${esc(t.id)}" ${off[t.id] ? '' : 'checked'} ${t.id === 'kb_search' ? 'disabled' : ''} /><span class="sl"></span></label>`;
+      row.querySelector('input').onchange = async (e) => {
+        this.settings.agentToolsOff = this.settings.agentToolsOff || {};
+        if (e.target.checked) delete this.settings.agentToolsOff[t.id];
+        else this.settings.agentToolsOff[t.id] = true;
+        await window.daaix.settingsSet({ agentToolsOff: this.settings.agentToolsOff });
+      };
+      box.appendChild(row);
+    });
+  },
+
   renderAiSettings() {
     this.renderProviderList();
     const agentList = document.getElementById('agentSettingsList');
@@ -1505,6 +1532,7 @@ const App = {
       agentList.classList.add('hidden');
     }
 
+    this.renderAgentToolsMatrix();
     this.renderCustomSkillBuilder();
     this.renderCustomSkillList();
 

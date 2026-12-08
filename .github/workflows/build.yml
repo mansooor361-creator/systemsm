@@ -21,7 +21,10 @@ jobs:
         run: npm ci
 
       - name: Run logic tests
-        run: node tests/run.js
+        run: |
+          node tests/run.js
+          node tests/agents.js
+          node tests/pipeline.js
 
       - name: Build Windows installer
         run: npx electron-builder --win --publish never
