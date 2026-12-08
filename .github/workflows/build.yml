@@ -25,6 +25,7 @@ jobs:
           node tests/run.js
           node tests/agents.js
           node tests/pipeline.js
+          node tests/vault.js
 
       - name: Build Windows installer
         run: npx electron-builder --win --publish never

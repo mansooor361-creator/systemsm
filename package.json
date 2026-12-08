@@ -1,7 +1,7 @@
 {
   "name": "daaix-desktop",
   "productName": "DaAIx",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "DaAIx — Legal Knowledge Base Desktop (قواعد المعرفة القانونية)",
   "main": "main/main.js",
   "author": "DaAIx (smartk-ai.com)",
@@ -12,7 +12,7 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
-    "test": "node tests/run.js && node tests/agents.js && node tests/pipeline.js"
+    "test": "node tests/run.js && node tests/agents.js && node tests/pipeline.js && node tests/vault.js"
   },
   "dependencies": {
     "mammoth": "^1.8.0",

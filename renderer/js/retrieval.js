@@ -21,7 +21,9 @@ const Retrieval = {
         docId: doc.id, docTitle: title, type: doc.type, kbId: entry.kbId,
         articleNum: null,
         kind: 'meta',
-        text: `${title} — ${I18n.docTypeName(doc.type)} — ${I18n.t('issuer')}: ${doc.issuer ? (doc.issuer.ar || doc.issuer.en || '') : '—'} — ${I18n.t('number')}: ${doc.number || '—'} — ${I18n.t('date')}: ${doc.date || '—'} — ${I18n.t('status')}: ${I18n.t('status_' + (doc.status || 'in_force'))} — ${I18n.t('version')}: ${doc.version}`
+        text: `${title} — ${I18n.docTypeName(doc.type)} — ${I18n.t('issuer')}: ${doc.issuer ? (doc.issuer.ar || doc.issuer.en || '') : '—'} — ${I18n.t('number')}: ${doc.number || '—'} — ${I18n.t('date')}: ${doc.date || '—'} — ${I18n.t('status')}: ${I18n.t('status_' + (doc.status || 'in_force'))} — ${I18n.t('version')}: ${doc.version}` +
+          ((doc.aliases && doc.aliases.length) ? ' — ' + doc.aliases.join('، ') : '') +
+          ((doc.keywords && doc.keywords.length) ? ' — ' + doc.keywords.join('، ') : '')
       });
 
       if (doc.summary) {
