@@ -42,6 +42,35 @@ const AGENT_TOOLS = [
     }
   },
   {
+    /* v1.8.0 — Qdrant FINDS by meaning; the local KB PROVIDES the text. Hits with no local document are dropped. */
+    id: 'semantic_search',
+    label: { ar: 'البحث الدلالي (Qdrant)', en: 'Semantic search (Qdrant)' },
+    when() { return DaAIx.semanticReady(); },
+    async run(ctx) {
+      const s = DaAIx.semanticSettings();
+      const emb = await window.daaix.netPost(s.embedUrl, s.embedKey || '', { model: s.embedModel, input: ctx.query });
+      const vector = emb && emb.data && emb.data[0] && emb.data[0].embedding;
+      if (!Array.isArray(vector)) return { passages: [], errors: ['embeddings: ' + ((emb && emb.error) || 'no vector')] };
+      const body = { vector, limit: 12, with_payload: true };
+      if (ctx.scope) body.filter = { must: [{ key: 'doc_id', match: { any: [...ctx.scope] } }] };
+      const url = String(s.qdrantUrl).replace(/\/+$/, '') + '/collections/' + encodeURIComponent(s.collection) + '/points/search';
+      const res = await window.daaix.netPost(url, s.qdrantKey || '', body);
+      if (!res || !Array.isArray(res.result)) return { passages: [], errors: ['qdrant: ' + ((res && (res.error || (res.status && res.status.error))) || 'no result')] };
+      const out = [];
+      res.result.forEach(h => {
+        const pl = h.payload || {};
+        const docId = pl.doc_id;
+        if (!docId || (ctx.scope && !ctx.scope.has(docId))) return;
+        const art = pl.article != null ? DaAIx.digits(pl.article) : null;
+        const local = Retrieval.passages.find(p => p.docId === docId && (art ? p.kind === 'article' && DaAIx.digits(p.articleNum) === art : p.kind !== 'meta')) ||
+          Retrieval.passages.find(p => p.docId === docId);
+        if (!local || out.some(p => p === local)) return;
+        out.push(local);
+      });
+      return { passages: out.slice(0, 6).map(p => Object.assign({}, p, { tool: 'semantic_search' })) };
+    }
+  },
+  {
     id: 'article_lookup',
     label: { ar: 'جلب نص المادة', en: 'Article lookup' },
     trigger: /(?:المادة|مادة|المواد|article|art\.)\s*(?:رقم\s*)?\(?\s*[0-9٠-٩۰-۹]+/i,
@@ -119,12 +148,12 @@ const AGENT_TOOLS = [
 
 /* Which tools each agent is allowed to use (layer 2 → layer 3). */
 const AGENT_TOOLSETS = {
-  consultant: ['kb_search', 'article_lookup', 'versions', 'relations', 'rulings', 'calc_eos', 'connectors'],
-  memo: ['kb_search', 'article_lookup', 'rulings', 'relations'],
-  strategy: ['kb_search', 'article_lookup', 'rulings', 'relations', 'calc_eos'],
-  contracts: ['kb_search', 'article_lookup', 'relations', 'connectors'],
-  research: ['kb_search', 'article_lookup', 'versions', 'relations', 'rulings', 'connectors'],
-  governance: ['kb_search', 'article_lookup', 'versions', 'relations']
+  consultant: ['kb_search', 'semantic_search', 'article_lookup', 'versions', 'relations', 'rulings', 'calc_eos', 'connectors'],
+  memo: ['kb_search', 'semantic_search', 'article_lookup', 'rulings', 'relations'],
+  strategy: ['kb_search', 'semantic_search', 'article_lookup', 'rulings', 'relations', 'calc_eos'],
+  contracts: ['kb_search', 'semantic_search', 'article_lookup', 'relations', 'connectors'],
+  research: ['kb_search', 'semantic_search', 'article_lookup', 'versions', 'relations', 'rulings', 'connectors'],
+  governance: ['kb_search', 'semantic_search', 'article_lookup', 'versions', 'relations']
 };
 
 /* Tools a built-in skill needs (layer 4 → layer 3). Custom skills may declare `tools`. */
@@ -140,6 +169,13 @@ const DaAIx = {
   tool(id) { return AGENT_TOOLS.find(t => t.id === id) || null; },
 
   settings() { return (typeof App !== 'undefined' && App.settings) || {}; },
+  semanticSettings() { return this.settings().semantic || {}; },
+  semanticReady() {
+    const s = this.semanticSettings();
+    return !!(s.enabled && s.qdrantUrl && s.collection && s.embedUrl && s.embedModel &&
+      typeof window !== 'undefined' && window.daaix && window.daaix.netPost);
+  },
+  digits(v) { return toLatinDigits(v); },
 
   /* ============================ PLAN (top-down) ============================ */
   plan(req) {
@@ -238,6 +274,7 @@ const DaAIx = {
     const passages = [];
     const notes = [];
     let external = [];
+    const errors = [];
     const seen = new Set();
     const push = (p) => {
       const key = p.docId + '|' + (p.articleNum || '') + '|' + p.kind;
@@ -246,10 +283,14 @@ const DaAIx = {
       passages.push(p);
     };
     if (!plan.scopeEmpty) {
-      const order = ['article_lookup', 'kb_search'].concat(plan.tools.filter(id => id !== 'article_lookup' && id !== 'kb_search'));
+      const first = ['article_lookup', 'semantic_search', 'kb_search'];
+      const order = first.concat(plan.tools.filter(id => !first.includes(id)));
       for (const id of order) {
         if (!plan.tools.includes(id)) continue;
-        const out = await this.tool(id).run({ query: plan.message, scope: plan.scope, found: passages.slice(), topK: 10 });
+        let out;
+        try { out = await this.tool(id).run({ query: plan.message, scope: plan.scope, found: passages.slice(), topK: 10 }); }
+        catch (e) { out = { errors: [id + ': ' + (e.message || e)] }; }
+        (out.errors || []).forEach(e => errors.push(e));
         (out.passages || []).forEach(push);
         (out.notes || []).forEach(n => notes.push(n));
         if (out.external) external = external.concat(out.external);
@@ -259,7 +300,7 @@ const DaAIx = {
       passages: passages.slice(0, 14),
       citations: passages.slice(0, 14).map(p => ({ docId: p.docId, docTitle: p.docTitle, articleNum: p.articleNum }))
     };
-    return { kbRes, notes, external };
+    return { kbRes, notes, external, errors };
   },
 
   /* full system prompt, one block per layer */
@@ -281,7 +322,7 @@ const DaAIx = {
   /* Single entry point: plan → execute → compose. */
   async run(req) {
     const plan = this.plan(req);
-    const { kbRes, notes, external } = await this.execute(plan);
+    const { kbRes, notes, external, errors } = await this.execute(plan);
     let llm = Agents.activeLlm();
     if (plan.skill && plan.skill.model) llm = Object.assign({}, llm, { model: plan.skill.model });
     const brief = plan.skill && plan.skill.automation ? plan.skill.automation + '\n\n' + plan.message : plan.message;
@@ -294,6 +335,7 @@ const DaAIx = {
       result = Agents.extractiveRun(plan.agent, { message: brief }, kbRes, external, notes);
     }
     result.trace = plan.trace;
+    if (errors.length) result.trace.toolErrors = errors;
     result.agentId = plan.agent.id;
     result.sources = [...new Set((kbRes.citations || []).map(c => c.docTitle))];
     return result;

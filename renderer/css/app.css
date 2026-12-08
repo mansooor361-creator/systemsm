@@ -1244,3 +1244,25 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
 .project-form .pf-kb { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 .project-form .pf-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .project-form .pf-actions { display: flex; gap: 8px; }
+
+/* v1.8.0 — vault import gaps report */
+.kb-report { margin: 8px 0 4px; font-size: 12.5px; color: var(--muted); }
+.kb-report.ok { color: var(--muted); }
+.kb-report summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kb-report .kb-gap-count { color: var(--accent); font-weight: 600; }
+.kb-report .kb-gap-chip { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg3); }
+.kb-report ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+.kb-report li { padding: 6px 0; border-top: 1px solid var(--border); }
+.kb-report .kg-doc { color: var(--text); font-size: 12.5px; }
+.kb-report .kg-doc b { font-weight: 600; }
+.kb-report .kg-folder { color: var(--muted); font-size: 11px; direction: ltr; unicode-bidi: isolate; }
+.kb-report .kg-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+
+/* v1.8.0 — semantic search settings */
+.semantic-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 8px; width: 100%; min-width: 0; }
+.semantic-box > label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+.semantic-box > label.sem-on { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); font-size: 13.5px; }
+.semantic-box input { width: 100%; min-width: 0; box-sizing: border-box; }
+.semantic-box input[type=text], .semantic-box input[type=url], .semantic-box input[type=password] {
+  padding: 7px 10px; background: var(--bg3); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font: inherit; text-align: left;
+}

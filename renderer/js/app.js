@@ -573,9 +573,10 @@ const App = {
       const parents = [container, ...container.querySelectorAll('*')];
       for (const parent of parents) {
         let guard = 0;
-        while (guard++ < 500) {
+        let from = 0; /* v1.8.0 fix: continue AFTER the last wrapped heading — it used to re-wrap the first one 500 times */
+        while (guard++ < 2000) {
           const kids = [...(parent.children || [])];
-          const idx = kids.findIndex(k => k.matches && k.matches('h' + n));
+          const idx = kids.findIndex((k, i) => i >= from && k.matches && k.matches('h' + n));
           if (idx === -1) break;
           let j = idx + 1;
           while (j < kids.length) {
@@ -583,10 +584,12 @@ const App = {
             if (lvl && lvl <= n) break;
             j++;
           }
+          if (j === idx + 1 || (kids[idx + 1] && kids[idx + 1].classList && kids[idx + 1].classList.contains('doc-sec') && j === idx + 2)) { from = idx + 1; continue; }
           const sec = document.createElement('div');
           sec.className = 'doc-sec lvl-' + n;
           kids[idx].insertAdjacentElement('afterend', sec);
           kids.slice(idx + 1, j).forEach(k => sec.appendChild(k));
+          from = idx + 2;
         }
       }
     }
@@ -905,6 +908,25 @@ const App = {
     }
   },
 
+  /* v1.8.0: what the vault import could NOT fill in — shown, never invented */
+  importReportHtml(kb) {
+    const r = kb.importReport;
+    if (!r || !r.gaps) return '';
+    if (!r.gaps.length) return `<div class="kb-report ok">${esc(I18n.t('gapsNone'))}</div>`;
+    const order = ['no_status', 'no_source', 'no_type', 'no_date', 'no_number', 'no_articles', 'no_frontmatter', 'unresolved_link', 'duplicate_title'];
+    const chips = order.filter(c => r.counts[c]).map(c => `<span class="kb-gap-chip">${esc(I18n.t('gap_' + c))}: ${r.counts[c]}</span>`).join('');
+    /* one row per document, its gaps as chips */
+    const byDoc = new Map();
+    r.gaps.forEach(g => { if (!byDoc.has(g.doc)) byDoc.set(g.doc, []); byDoc.get(g.doc).push(g); });
+    const rows = [...byDoc.entries()].slice(0, 150).map(([doc, list]) => {
+      const name = doc.split('/').pop().replace(/\.(md|markdown)$/i, '');
+      const folder = doc.includes('/') ? doc.slice(0, doc.lastIndexOf('/')) : '';
+      return `<li><div class="kg-doc"><b>${esc(name)}</b>${folder ? ` <span class="kg-folder">${esc(folder)}</span>` : ''}</div>` +
+        `<div class="kg-chips">${list.map(g => `<span class="kb-gap-chip" title="${esc(g.detail || '')}">${esc(I18n.t('gap_' + g.code))}${g.detail && g.code === 'unresolved_link' ? ': ' + esc(g.detail) : ''}</span>`).join('')}</div></li>`;
+    }).join('');
+    return `<details class="kb-report"><summary>${esc(I18n.t('gapsTitle'))} <span class="kb-gap-count">${r.gaps.length}</span> ${chips}</summary><ul>${rows}</ul>${byDoc.size > 150 ? '<p class="hint">+' + (byDoc.size - 150) + '</p>' : ''}</details>`;
+  },
+
   renderKbSettings() {
     const list = document.getElementById('kbSettingsList');
     if (!list) return;
@@ -922,6 +944,7 @@ const App = {
             <div class="sr-desc">${(kb.documents || []).length} ${I18n.t('documentsPl')}</div>
           </div>
         </div>
+        ${this.importReportHtml(kb)}
         <div class="sc-foot">
           ${kb.sourcePath ? `<button class="ghost-btn kb-rescan">${I18n.t('refreshKb')}</button>` : ''}
           <label class="switch"><input type="checkbox" ${this.kbIsOn(kb.id) ? 'checked' : ''} /><span class="sl"></span></label>
@@ -1524,6 +1547,30 @@ const App = {
     });
   },
 
+  /* v1.8.0: Qdrant semantic search — a tool in layer 3; text still comes from the local KB */
+  renderSemanticSettings() {
+    const box = document.getElementById('semanticBox');
+    if (!box) return;
+    const s = this.settings.semantic || {};
+    const fields = [
+      ['qdrantUrl', 'semQdrantUrl', 'http://localhost:6333', 'url'],
+      ['collection', 'semCollection', 'daaix-legal', 'text'],
+      ['qdrantKey', 'semQdrantKey', '', 'password'],
+      ['embedUrl', 'semEmbedUrl', 'http://localhost:11434/v1/embeddings', 'url'],
+      ['embedModel', 'semEmbedModel', 'bge-m3', 'text'],
+      ['embedKey', 'semEmbedKey', '', 'password']
+    ];
+    box.innerHTML = `<label class="sem-on"><span>${esc(I18n.t('semEnabled'))}</span><label class="switch"><input type="checkbox" id="semEnabled" ${s.enabled ? 'checked' : ''}/><span class="sl"></span></label></label>` +
+      fields.map(([k, label, ph, type]) => `<label><span>${esc(I18n.t(label))}</span><input type="${type}" data-sem="${k}" value="${esc(s[k] || '')}" placeholder="${esc(ph)}" dir="ltr" autocomplete="off"/></label>`).join('');
+    const save = async () => {
+      const next = { enabled: box.querySelector('#semEnabled').checked };
+      box.querySelectorAll('[data-sem]').forEach(i => { next[i.dataset.sem] = i.value.trim(); });
+      this.settings.semantic = next;
+      await window.daaix.settingsSet({ semantic: next });
+    };
+    box.querySelectorAll('input').forEach(i => { i.onchange = save; });
+  },
+
   renderAiSettings() {
     this.renderProviderList();
     const agentList = document.getElementById('agentSettingsList');
@@ -1533,6 +1580,7 @@ const App = {
     }
 
     this.renderAgentToolsMatrix();
+    this.renderSemanticSettings();
     this.renderCustomSkillBuilder();
     this.renderCustomSkillList();
 
@@ -2073,6 +2121,7 @@ const App = {
     const head = document.createElement('div');
     head.className = 'sr-head';
     const cats = [['all', 'catAll'], ['law', 'type_law_pl'], ['regulation', 'type_regulation_pl'],
+      ['royal_decree', 'type_royal_decree_pl'], ['royal_order', 'type_royal_order_pl'],
       ['decision', 'type_decision_pl'], ['agreement', 'type_agreement_pl'],
       ['ruling', 'type_ruling_pl'], ['principle', 'type_principle_pl'], ['circular', 'type_circular_pl']];
     head.innerHTML = `
@@ -2588,7 +2637,8 @@ const App = {
       bodyEl.appendChild(s);
     }
     const amends = doc.articleAmendments || [];
-    if ((doc.articles || []).length) {
+    /* v1.8.0: vault notes carry their articles as Markdown headings — render those, not duplicate cards */
+    if ((doc.articles || []).length && !doc.articlesInBody) {
       doc.articles.forEach(a => {
         const aTitle = a.title ? (a.title[I18n.lang] || a.title.ar || a.title.en || '') : '';
         const card = document.createElement('div');

@@ -1743,6 +1743,8 @@ function bootDom() {
     const secs = doc.querySelectorAll('#docBody .doc-sec');
     assert(secs.length > 0, 'doc-sec wrappers created');
     assert([...secs].some(x => x.classList.contains('lvl-1')) || [...secs].some(x => x.classList.contains('lvl-2')), 'levels tagged');
+    /* v1.8.0: the wrapper used to re-wrap the first section 500 times, hiding the text */
+    assert(![...secs].some(x => x.children.length === 1 && x.firstElementChild.classList.contains('doc-sec')), 'no runaway section nesting');
     const h1 = doc.querySelector('#docBody h1');
     if (h1) {
       const sec = h1.nextElementSibling;

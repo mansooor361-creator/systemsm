@@ -324,36 +324,10 @@ async function walkFiles(dir, exts) {
   return out;
 }
 
+/* v1.8.0: legal Obsidian vault importer — frontmatter, [[wikilinks]], articles, folder types, gaps report */
 async function buildLocalKb(dir, fixedId) {
   kbProgress({ stage: 'scan', done: 0, total: 0, file: dir });
-  const files = await walkFiles(dir, /\.(md|markdown)$/i);
-  const documents = [];
-  let done = 0;
-  for (const f of files) {
-    const raw = await fsp.readFile(f, 'utf8');
-    const titleMatch = raw.match(/^#\s+(.+)$/m);
-    const name = path.basename(f).replace(/\.(md|markdown)$/i, '');
-    documents.push({
-      id: 'note-' + crypto.createHash('sha1').update(f).digest('hex').slice(0, 20),
-      type: 'note',
-      title: { ar: titleMatch ? titleMatch[1].trim() : name, en: name },
-      issuer: { ar: path.basename(path.dirname(f)), en: path.basename(path.dirname(f)) },
-      number: '\u2014', date: '\u2014', status: 'in_force', version: 1,
-      summary: null, articles: [], relations: [], sources: [], versionHistory: [],
-      body: raw
-    });
-    done++;
-    kbProgress({ stage: 'read', done, total: files.length, file: path.basename(f) });
-    await new Promise(r => setImmediate(r));
-  }
-  const kb = {
-    id: fixedId || ('kb-local-' + Date.now()),
-    name: { ar: '\u0642\u0627\u0639\u062f\u0629 \u0645\u062d\u0644\u064a\u0629 \u2014 ' + path.basename(dir), en: 'Local KB \u2014 ' + path.basename(dir) },
-    icon: '\ud83d\udcc1', version: '1.0', updated: new Date().toISOString().slice(0, 10),
-    sourcePath: dir,
-    documents
-  };
-  return kb;
+  return require('./vault').buildVaultKb(dir, fixedId, kbProgress);
 }
 
 ipcMain.handle('fs:importFolder', async () => {
@@ -364,7 +338,7 @@ ipcMain.handle('fs:importFolder', async () => {
     });
     if (canceled || !filePaths.length) return { ok: false };
     const kb = await buildLocalKb(filePaths[0]);
-    return { ok: true, kb, count: kb.documents.length, sourcePath: filePaths[0] };
+    return { ok: true, kb, count: kb.documents.length, sourcePath: filePaths[0], report: kb.importReport };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
   }
@@ -373,7 +347,7 @@ ipcMain.handle('fs:importFolder', async () => {
 ipcMain.handle('fs:rescanFolder', async (_e, dir, kbId) => {
   try {
     const kb = await buildLocalKb(dir, kbId);
-    return { ok: true, kb, count: kb.documents.length };
+    return { ok: true, kb, count: kb.documents.length, report: kb.importReport };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
   }
