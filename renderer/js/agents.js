@@ -244,21 +244,82 @@ const Usage = {
     const lim = this.limits();
     return this.stages.map(st => {
       const cur = d[st.id];
-      const used = cur && cur.resetAt > now ? cur.count : 0;
-      return { id: st.id, used, limit: lim[st.id], left: Math.max(0, lim[st.id] - used) };
+      const live = cur && cur.resetAt > now;
+      const used = live ? cur.count : 0;
+      const left = Math.max(0, lim[st.id] - used);
+      return { id: st.id, used, limit: lim[st.id], left, pctLeft: lim[st.id] ? (left / lim[st.id]) * 100 : 100, resetAt: live ? cur.resetAt : null };
     });
   },
 
+  /* v1.9.0: the tightest window decides — ≤15% yellow, ≤10% light orange, ≤2% red, else normal */
+  levelFor(pctLeft) {
+    if (pctLeft <= 2) return 'crit';
+    if (pctLeft <= 10) return 'warn';
+    if (pctLeft <= 15) return 'low';
+    return '';
+  },
+  level() {
+    const min = Math.min.apply(null, this.remaining().map(r => r.pctLeft));
+    return { level: this.levelFor(min), pctLeft: min };
+  },
+
+  ring(pctUsed, size, stroke, cls) {
+    const r = (size - stroke) / 2;
+    const c = 2 * Math.PI * r;
+    const used = Math.max(0, Math.min(100, pctUsed));
+    return `<svg class="u-ring ${cls || ''}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">` +
+      `<circle class="u-track" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}"/>` +
+      `<circle class="u-fill" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" stroke-linecap="round" ` +
+      `stroke-dasharray="${(c * used / 100).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
+  },
+
+  /* small semicircle gauge: needle = tightest window's usage, arc colored by level (not a spinner look-alike) */
+  gauge(pctUsed, level) {
+    const u = Math.max(0, Math.min(100, pctUsed)) / 100;
+    const a = Math.PI * (1 - u);
+    const x = (10 + 6.2 * Math.cos(a)).toFixed(2), y = (12 - 6.2 * Math.sin(a)).toFixed(2);
+    const ex = (10 + 8 * Math.cos(a)).toFixed(2), ey = (12 - 8 * Math.sin(a)).toFixed(2);
+    return `<svg class="u-gauge${level ? ' lv-' + level : ''}" width="20" height="16" viewBox="0 0 20 16" aria-hidden="true">` +
+      `<path class="g-track" d="M2 12a8 8 0 0 1 16 0" fill="none" stroke-width="2.2" stroke-linecap="round"/>` +
+      (u > 0.005 ? `<path class="g-fill" d="M2 12A8 8 0 0 1 ${ex} ${ey}" fill="none" stroke-width="2.2" stroke-linecap="round"/>` : '') +
+      `<path class="g-needle" d="M10 12L${x} ${y}" stroke-width="1.6" stroke-linecap="round"/><circle class="g-hub" cx="10" cy="12" r="1.6"/></svg>`;
+  },
+
+  resetText(ts) {
+    if (!ts) return '';
+    const m = Math.max(1, Math.round((ts - Date.now()) / 60000));
+    const ar = I18n.lang === 'ar';
+    const v = m < 60 ? m + (ar ? ' د' : 'm') : m < 1440 ? Math.round(m / 60) + (ar ? ' س' : 'h') : Math.round(m / 1440) + (ar ? ' ي' : 'd');
+    return (ar ? 'يتجدد بعد ' : 'resets in ') + v;
+  },
+
+  /* icon in the input row + hover/focus card with one ring per window */
   renderMeter() {
-    const meter = document.getElementById('usageMeter');
-    if (!meter) return;
-    meter.innerHTML = '';
-    this.remaining().forEach(r => {
-      const span = document.createElement('span');
-      span.className = 'usage-stage' + (r.left ? '' : ' exhausted');
-      span.textContent = I18n.t('usage_' + r.id) + ': ' + r.left + '/' + r.limit;
-      meter.appendChild(span);
-    });
+    const btn = document.getElementById('usageBtn');
+    const rows = this.remaining();
+    const lv = this.level();
+    const ar = I18n.lang === 'ar';
+    if (btn) {
+      btn.className = 'usage-btn' + (lv.level ? ' lv-' + lv.level : '');
+      btn.querySelector('.usage-ico').innerHTML = this.gauge(100 - lv.pctLeft, lv.level);
+      btn.setAttribute('aria-label', (ar ? 'الاستهلاك: متبقٍ ' : 'Usage: ') + Math.round(lv.pctLeft) + '%');
+      const pop = btn.querySelector('.usage-pop');
+      pop.innerHTML = `<div class="up-title">${ar ? 'الاستهلاك' : 'Usage'}</div><div class="up-grid">` + rows.map(r => {
+        const used = r.limit ? (r.used / r.limit) * 100 : 0;
+        const l = this.levelFor(r.pctLeft);
+        return `<div class="up-cell${l ? ' lv-' + l : ''}">` +
+          `<div class="up-ring">${this.ring(used, 54, 5, l ? 'lv-' + l : '')}<span class="up-pct">${Math.round(used)}%</span></div>` +
+          `<div class="up-name">${I18n.t('usage_' + r.id)}</div>` +
+          `<div class="up-left">${ar ? 'متبقٍ' : 'left'} ${r.left} / ${r.limit}</div>` +
+          (r.resetAt ? `<div class="up-reset">${this.resetText(r.resetAt)}</div>` : '') +
+          `</div>`;
+      }).join('') + '</div>';
+    }
+    const row = document.querySelector('.agent-input-row');
+    if (row) {
+      row.classList.remove('usage-low', 'usage-warn', 'usage-crit');
+      if (lv.level) row.classList.add('usage-' + lv.level);
+    }
   }
 };
 
@@ -527,12 +588,6 @@ const Agents = {
     ws.appendChild(ctxWrap);
     this.renderCtxChips(chips);
 
-    const meter = document.createElement('div');
-    meter.id = 'usageMeter';
-    meter.className = 'usage-meter';
-    ws.appendChild(meter);
-    Usage.renderMeter();
-
     const row = document.createElement('div');
     row.className = 'chat-input-row agent-input-row';
     const input = document.createElement('textarea');
@@ -554,11 +609,18 @@ const Agents = {
     plus.className = 'chat-plus-btn';
     plus.textContent = '+';
     plus.title = I18n.t('addContextPlus');
+    const usageBtn = document.createElement('button');
+    usageBtn.type = 'button';
+    usageBtn.id = 'usageBtn';
+    usageBtn.className = 'usage-btn';
+    usageBtn.innerHTML = '<span class="usage-ico"></span><div class="usage-pop" role="tooltip"></div>';
     row.appendChild(input);
+    row.appendChild(usageBtn);
     row.appendChild(plus);
     row.appendChild(stop);
     row.appendChild(send);
     ws.appendChild(row);
+    Usage.renderMeter();
 
     input.addEventListener('input', () => {
       send.classList.toggle('ready', !!input.value.trim());
@@ -721,9 +783,10 @@ const Agents = {
       qEl.className = 'chat-q';
       qEl.textContent = entry.q;
       log.appendChild(qEl);
+      if (entry.steps && entry.steps.length && typeof AgentSteps !== 'undefined') log.appendChild(AgentSteps.fromLog(entry.steps, entry.ms));
       const aEl = document.createElement('div');
       aEl.className = 'chat-a';
-      if (entry.trace && typeof DaAIx !== 'undefined') aEl.appendChild(DaAIx.traceElement(entry.trace));
+      if (entry.trace && !(entry.steps && entry.steps.length) && typeof DaAIx !== 'undefined') aEl.appendChild(DaAIx.traceElement(entry.trace));
       this.appendAnswer(aEl, entry.md, entry.sources || []);
       log.appendChild(aEl);
     });
@@ -788,9 +851,11 @@ const Agents = {
     qEl.textContent = msg;
     log.appendChild(qEl);
 
+    /* v1.9.0: live work steps directly under the request — search, analyze, write… */
+    const stepsEl = AgentSteps.create();
+    log.appendChild(stepsEl);
     const out = document.createElement('div');
     out.className = 'chat-a';
-    out.innerHTML = `<div class="hint">${I18n.t('loading')}</div>`;
     log.appendChild(out);
     log.scrollTop = log.scrollHeight;
 
@@ -801,25 +866,29 @@ const Agents = {
       context: this.context.slice(),
       mode: this.mode,
       history: (this.sessions[this.current] || []).slice(-6)
+    }, (step) => {
+      if (step.id === 'done') return;
+      AgentSteps.update(stepsEl, step);
+      log.scrollTop = log.scrollHeight;
     });
+    AgentSteps.finish(stepsEl, result.ms || 0);
     this.current = result.agentId || this.current;
     const agentSel = document.getElementById('agentSelect');
     if (agentSel) agentSel.value = this.current;
 
-    if (this.stopRequested && out.querySelector('.hint')) out.querySelector('.hint').textContent = I18n.t('stopped');
+    if (this.stopRequested) App.toast(I18n.t('stopped'));
     this.busy = false;
     if (stopBtn) stopBtn.classList.add('hidden');
     if (sendBtn) sendBtn.disabled = false;
     this.rememberSession(msg, result.markdown);
     const sources = result.sources || [];
     this.logs[this.current] = this.logs[this.current] || [];
-    this.logs[this.current].push({ q: msg, md: result.markdown, sources, trace: result.trace });
+    this.logs[this.current].push({ q: msg, md: result.markdown, sources, trace: result.trace, steps: stepsEl._steps.slice(), ms: result.ms });
     this.sessions[this.current] = this.sessions[this.current] || [];
     this.sessions[this.current].push({ role: 'user', content: msg });
     this.sessions[this.current].push({ role: 'agent', content: result.markdown });
 
     out.innerHTML = '';
-    if (result.trace) out.appendChild(DaAIx.traceElement(result.trace));
     this.appendAnswer(out, result.markdown, sources, result.citations);
     const actions = document.createElement('div');
     actions.className = 'answer-actions';

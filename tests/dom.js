@@ -755,17 +755,26 @@ function bootDom() {
     popup.querySelector('.ctx-item').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
     assert(doc.querySelectorAll('#ctxChips .ctx-chip').length >= 1, 'chip added via + button');
   });
-  test('usage quota meter shows 4 stages and increments after send', async () => {
+  test('v1.9.0: usage icon card shows 4 rings, bumps after send, and colors the input by remaining %', async () => {
     const Usage = window.eval('Usage');
-    const meter = doc.getElementById('usageMeter');
-    assert(meter.querySelectorAll('.usage-stage').length === 4, 'hourly/daily/weekly/monthly stages');
+    const btn = doc.getElementById('usageBtn');
+    assert(btn && btn.querySelectorAll('.usage-pop .up-cell').length === 4, 'hourly/daily/weekly/monthly rings');
+    assert(btn.querySelector('.usage-pop').textContent.includes('يومي'), 'daily window labelled');
     const before = Usage.remaining().find(r => r.id === 'daily').used;
     const input = doc.getElementById('agentInput');
     input.value = 'ما أحكام مكافأة نهاية الخدمة؟';
     await Agents.send();
     const after = Usage.remaining().find(r => r.id === 'daily').used;
     assert(after === before + 1, 'usage bumped after send');
-    assert(doc.getElementById('usageMeter').textContent.includes('يومي'), 'daily stage shown in meter');
+    assert(doc.querySelector('#agentLog .agent-steps .as-step'), 'work steps shown under the request');
+    App.settings.usage = { hourly: 100 };
+    const d = Usage.read(); d.hourly = { count: 99, resetAt: Date.now() + 3600e3 }; Usage.write(d);
+    Usage.renderMeter();
+    assert(doc.querySelector('.agent-input-row').classList.contains('usage-crit'), '1% left → red border');
+    d.hourly.count = 88; Usage.write(d); Usage.renderMeter();
+    assert(doc.querySelector('.agent-input-row').classList.contains('usage-low'), '12% left → yellow border');
+    d.hourly.count = 0; Usage.write(d); Usage.renderMeter();
+    App.settings.usage = undefined;
   });
 
   console.log('\n— v1.6.7 browser-style tabs —');
