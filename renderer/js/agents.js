@@ -595,7 +595,7 @@ const Agents = {
     item('btnProjectDelete', delLabel, async (b) => {
       if (!b.classList.contains('confirm')) {
         b.classList.add('confirm');
-        b.textContent = ar ? 'اضغط مجدداً للتأكيد' : 'Click again to confirm';
+        b.textContent = (ar ? 'تأكيد حذف «' : 'Confirm deleting «') + pName + '»';
         return;
       }
       closeMenu();
