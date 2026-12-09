@@ -494,7 +494,7 @@ const AgentSteps = {
   finish(el, ms) {
     if (!el) return;
     el.classList.remove('running');
-    const secs = (ms / 1000).toFixed(1);
+    const secs = ms < 100 ? '<0.1' : (ms / 1000).toFixed(1);
     el.querySelector('.as-head-meta').textContent = '· ' + el._steps.filter(s => s.id !== 'done').length + ' · ' + secs + (I18n.lang === 'ar' ? ' ث' : 's');
   },
 

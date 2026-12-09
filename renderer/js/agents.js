@@ -512,48 +512,109 @@ const Agents = {
     const ws = document.getElementById('agentWorkspace');
     ws.innerHTML = '';
 
-    /* full-page topbar in layer order: Agent › Mode › Project (+ project form) */
+    /* v1.10.0: slim Obsidian-style header — "Agent / Project ⋯". Mode moved next to the input. */
     const top = document.createElement('div');
     top.className = 'agent-topbar';
     const ar = I18n.lang === 'ar';
-    const mkSel = (id, title) => { const el = document.createElement('select'); el.id = id; el.title = title; return el; };
     const addOpt = (sel, value, text, selected) => {
       const o = document.createElement('option');
       o.value = value; o.textContent = text; if (selected) o.selected = true;
       sel.appendChild(o);
     };
+    const pill = (id, title) => {
+      const wrap = document.createElement('label');
+      wrap.className = 'atb-pill';
+      wrap.title = title;
+      const sel = document.createElement('select');
+      sel.id = id;
+      sel.setAttribute('aria-label', title);
+      wrap.appendChild(sel);
+      return { wrap, sel };
+    };
 
-    const agentSel = mkSel('agentSelect', ar ? 'الوكيل' : 'Agent');
+    const agentP = pill('agentSelect', ar ? 'الوكيل' : 'Agent');
     const vis = this.visible();
     if (!vis.some(a => a.id === this.current)) this.current = (vis[0] || AGENTS[0]).id;
-    vis.forEach(a => addOpt(agentSel, a.id, a.icon + ' ' + (a.label[I18n.lang] || a.label.ar), this.current === a.id));
-    agentSel.onchange = () => { this.current = agentSel.value; };
-    top.appendChild(agentSel);
+    vis.forEach(a => addOpt(agentP.sel, a.id, a.icon + '  ' + (a.label[I18n.lang] || a.label.ar), this.current === a.id));
+    agentP.sel.onchange = () => { this.current = agentP.sel.value; };
+    top.appendChild(agentP.wrap);
 
-    const modeSel = mkSel('agentModeSelect', I18n.t('modePick'));
-    ASSISTANT_MODES.forEach(m => addOpt(modeSel, m.id, (m.id === 'legal' ? '⚖ ' : '') + (m.label[I18n.lang] || m.label.ar), this.mode === m.id));
-    modeSel.onchange = () => { this.mode = modeSel.value; };
-    top.appendChild(modeSel);
+    const sep = document.createElement('span');
+    sep.className = 'atb-sep';
+    sep.textContent = '/';
+    sep.setAttribute('aria-hidden', 'true');
+    top.appendChild(sep);
 
-    const projSel = mkSel('agentProjectSelect', I18n.t('projPick'));
-    addOpt(projSel, '', '— ' + I18n.t('projNone') + ' —', !this.project);
-    this.projects().forEach(p => addOpt(projSel, p.name, p.name, this.project === p.name));
-    projSel.onchange = () => {
-      this.project = projSel.value || null;
+    const projP = pill('agentProjectSelect', I18n.t('projPick'));
+    addOpt(projP.sel, '', ar ? 'بلا مشروع' : 'No project', !this.project);
+    this.projects().forEach(p => addOpt(projP.sel, p.name, p.name, this.project === p.name));
+    projP.wrap.classList.toggle('empty', !this.project);
+    projP.sel.onchange = () => {
+      this.project = projP.sel.value || null;
       const p = this.currentProject();
       if (p && p.agent && this.visible().some(a => a.id === p.agent)) this.current = p.agent;
       this.render();
     };
-    top.appendChild(projSel);
+    top.appendChild(projP.wrap);
 
-    const mkBtn = (id, text, fn) => { const b = document.createElement('button'); b.id = id; b.className = 'ghost-btn'; b.textContent = text; b.onclick = fn; top.appendChild(b); return b; };
-    mkBtn('btnProjectNew', '+ ' + I18n.t('projNew'), () => this.openProjectForm(null));
-    mkBtn('btnProjectEdit', I18n.t('projSave'), () => { if (this.project) this.openProjectForm(this.currentProject()); });
-    mkBtn('btnProjectDelete', '× ' + I18n.t('projDelete'), async () => {
-      if (!this.project) return;
-      await this.deleteProject(this.project);
+    /* one "⋯" menu for project actions instead of three buttons; delete asks for a second click */
+    const moreWrap = document.createElement('div');
+    moreWrap.className = 'atb-more';
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'atb-icon';
+    more.id = 'btnProjectMenu';
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    more.title = ar ? 'إجراءات المشروع' : 'Project actions';
+    more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>';
+    const menu = document.createElement('div');
+    menu.className = 'atb-menu hidden';
+    menu.setAttribute('role', 'menu');
+    const item = (id, text, fn, opts) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.id = id; b.className = 'atb-item' + (opts && opts.danger ? ' danger' : '');
+      b.setAttribute('role', 'menuitem');
+      b.textContent = text;
+      if (opts && opts.disabled) b.disabled = true;
+      b.onclick = (e) => { e.stopPropagation(); fn(b); };
+      menu.appendChild(b);
+      return b;
+    };
+    const closeMenu = () => {
+      menu.classList.add('hidden');
+      more.setAttribute('aria-expanded', 'false');
+      const del = menu.querySelector('#btnProjectDelete');
+      if (del) { del.classList.remove('confirm'); del.textContent = delLabel; }
+    };
+    const pName = this.project;
+    const delLabel = (ar ? 'حذف المشروع' : 'Delete project') + (pName ? ' «' + pName + '»' : '');
+    item('btnProjectNew', (ar ? 'مشروع جديد' : 'New project'), () => { closeMenu(); this.openProjectForm(null); });
+    item('btnProjectEdit', (ar ? 'تعديل المشروع' : 'Edit project'), () => { closeMenu(); this.openProjectForm(this.currentProject()); }, { disabled: !pName });
+    const hr = document.createElement('div'); hr.className = 'atb-hr'; menu.appendChild(hr);
+    item('btnProjectDelete', delLabel, async (b) => {
+      if (!b.classList.contains('confirm')) {
+        b.classList.add('confirm');
+        b.textContent = ar ? 'اضغط مجدداً للتأكيد' : 'Click again to confirm';
+        return;
+      }
+      closeMenu();
+      await this.deleteProject(pName);
       this.render();
-    });
+    }, { danger: true, disabled: !pName });
+    more.onclick = (e) => {
+      e.stopPropagation();
+      const open = menu.classList.contains('hidden');
+      if (open) { menu.classList.remove('hidden'); more.setAttribute('aria-expanded', 'true'); (menu.querySelector('.atb-item:not(:disabled)') || more).focus(); }
+      else closeMenu();
+    };
+    menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); more.focus(); } });
+    if (this._closeAtbMenu) document.removeEventListener('click', this._closeAtbMenu);
+    this._closeAtbMenu = (e) => { if (!moreWrap.contains(e.target)) closeMenu(); };
+    document.addEventListener('click', this._closeAtbMenu);
+    moreWrap.appendChild(more);
+    moreWrap.appendChild(menu);
+    top.appendChild(moreWrap);
 
     ws.appendChild(top);
 
@@ -614,7 +675,22 @@ const Agents = {
     usageBtn.id = 'usageBtn';
     usageBtn.className = 'usage-btn';
     usageBtn.innerHTML = '<span class="usage-ico"></span><div class="usage-pop" role="tooltip"></div>';
+    const modeWrap = document.createElement('label');
+    modeWrap.className = 'atb-pill mode-pill';
+    modeWrap.title = I18n.t('modePick');
+    const modeSel = document.createElement('select');
+    modeSel.id = 'agentModeSelect';
+    modeSel.setAttribute('aria-label', I18n.t('modePick'));
+    ASSISTANT_MODES.forEach(m => {
+      const o = document.createElement('option');
+      o.value = m.id; o.textContent = m.label[I18n.lang] || m.label.ar;
+      if (this.mode === m.id) o.selected = true;
+      modeSel.appendChild(o);
+    });
+    modeSel.onchange = () => { this.mode = modeSel.value; };
+    modeWrap.appendChild(modeSel);
     row.appendChild(input);
+    row.appendChild(modeWrap);
     row.appendChild(usageBtn);
     row.appendChild(plus);
     row.appendChild(stop);

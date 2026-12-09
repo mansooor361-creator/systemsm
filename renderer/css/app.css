@@ -767,17 +767,6 @@ html[dir="ltr"] .switch input:checked + .sl::before { transform: translateX(18px
 .agent-input-row { flex: none; }
 
 /* v1.6.22 — full-page classic topbar: mode + project pickers and actions */
-.agent-topbar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 10px 16px; margin-bottom: 8px;
-  background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
-}
-.agent-topbar select {
-  padding: 7px 10px; background: var(--bg3); border: 1px solid var(--border);
-  border-radius: 8px; font-size: 14px; outline: none; max-width: 240px;
-}
-.agent-topbar select:focus { border-color: var(--accent); }
-.agent-topbar .ghost-btn { padding: 7px 12px; font-size: 13px; }
 /* centered conversation column, like the document reader */
 .agent-log .chat-q, .agent-log .chat-a { max-width: 880px; margin-inline: auto; width: 100%; }
 .agent-log .chat-q { padding: 10px 16px; }
@@ -1357,3 +1346,65 @@ body.theme-light .doc-body h4, body.theme-light .doc-body h5 { color: var(--h-fg
 .u-gauge.lv-crit .g-fill, .u-gauge.lv-crit .g-needle { stroke: var(--danger); }
 .u-gauge.lv-crit .g-hub { fill: var(--danger); }
 .as-step[data-step="route"] .as-item { cursor: default; }
+
+/* ================= v1.10.0 — Obsidian-style agent header ================= */
+:root {
+  /* Obsidian's interface stack; Arabic falls to the OS Arabic UI face (Segoe UI / SF Arabic / Noto Sans Arabic) */
+  --font-obsidian: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Arabic", "Geeza Pro",
+    Roboto, Inter, "Noto Sans Arabic", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+}
+.agent-workspace, .agent-workspace button, .agent-workspace input, .agent-workspace select, .agent-workspace textarea {
+  font-family: var(--font-ui, var(--font-obsidian));
+}
+.agent-topbar {
+  display: flex; align-items: center; gap: 2px; min-height: 40px;
+  padding: 4px 8px; margin: 0 0 6px; border-bottom: 1px solid var(--border);
+  background: transparent; font-size: 13px;
+}
+.atb-pill {
+  position: relative; display: inline-flex; align-items: center; min-width: 0;
+  border-radius: 6px; color: var(--text); transition: background .12s;
+}
+.atb-pill:hover, .atb-pill:focus-within { background: var(--bg3); }
+.atb-pill select {
+  appearance: none; -webkit-appearance: none; background: transparent; border: none; outline: none;
+  color: inherit; font-size: 13px; font-weight: 500; line-height: 1.4; cursor: pointer;
+  padding: 5px 8px; padding-inline-end: 22px; max-width: 260px; text-overflow: ellipsis;
+  field-sizing: content; /* width follows the chosen option, not the longest one (Chromium ≥123) */
+}
+.atb-pill select option { background: var(--bg2); color: var(--text); }
+.atb-pill::after {
+  content: ''; position: absolute; inset-inline-end: 8px; top: 50%; width: 5px; height: 5px; margin-top: -4px;
+  border-inline-end: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg);
+  pointer-events: none;
+}
+[dir="rtl"] .atb-pill::after { transform: rotate(-45deg); }
+.atb-pill.empty select { color: var(--muted); font-weight: 400; }
+.atb-sep { color: var(--muted); opacity: .6; padding: 0 2px; font-size: 13px; user-select: none; }
+.atb-more { position: relative; margin-inline-start: 2px; }
+.atb-icon {
+  width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+  background: transparent; border: none; border-radius: 6px; color: var(--muted); cursor: pointer;
+}
+.atb-icon:hover, .atb-icon[aria-expanded="true"] { background: var(--bg3); color: var(--text); }
+.atb-menu {
+  position: absolute; top: calc(100% + 4px); inset-inline-start: 0; z-index: 50; min-width: 200px;
+  padding: 4px; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+}
+.atb-menu.hidden { display: none; }
+.atb-item {
+  display: block; width: 100%; text-align: start; padding: 6px 10px; border: none; border-radius: 4px;
+  background: transparent; color: var(--text); font-size: 13px; cursor: pointer; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 320px;
+}
+.atb-item:hover:not(:disabled), .atb-item:focus-visible { background: var(--bg3); outline: none; }
+.atb-item:disabled { color: var(--muted); opacity: .55; cursor: default; }
+.atb-item.danger:not(:disabled) { color: var(--danger); }
+.atb-item.danger.confirm { background: rgba(239,125,125,.14); font-weight: 600; }
+.atb-hr { height: 1px; margin: 4px 2px; background: var(--border); }
+/* mode next to the input: same quiet pill, smaller */
+.agent-input-row .mode-pill { align-self: flex-end; margin-bottom: 3px; flex: none; }
+.agent-input-row .mode-pill select { font-size: 12px; font-weight: 400; color: var(--muted); padding: 4px 6px; padding-inline-end: 18px; max-width: 150px; }
+.agent-input-row .mode-pill::after { inset-inline-end: 6px; width: 4px; height: 4px; }
+/* project form opens right under the slim header */
+.project-form { margin-top: 0; }
