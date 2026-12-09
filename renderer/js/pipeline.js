@@ -269,7 +269,8 @@ const DaAIx = {
   },
 
   /* ========================== EXECUTE (bottom-up) ========================== */
-  async execute(plan) {
+  async execute(plan, emit) {
+    emit = emit || (() => {});
     /* 6 → 3: tools read the KB scope */
     const passages = [];
     const notes = [];
@@ -282,15 +283,20 @@ const DaAIx = {
       seen.add(key);
       passages.push(p);
     };
+    if (plan.scopeEmpty) emit({ id: 'scope', icon: 'scope', label: this.stepText('scope'), status: 'warn' });
     if (!plan.scopeEmpty) {
       const first = ['article_lookup', 'semantic_search', 'kb_search'];
       const order = first.concat(plan.tools.filter(id => !first.includes(id)));
       for (const id of order) {
         if (!plan.tools.includes(id)) continue;
+        const t = this.tool(id);
+        const step = { id: 'tool-' + id, icon: TOOL_ICON[id] || 'search', label: L(t.label), status: 'running' };
+        emit(step);
         let out;
-        try { out = await this.tool(id).run({ query: plan.message, scope: plan.scope, found: passages.slice(), topK: 10 }); }
+        try { out = await t.run({ query: plan.message, scope: plan.scope, found: passages.slice(), topK: 10 }); }
         catch (e) { out = { errors: [id + ': ' + (e.message || e)] }; }
         (out.errors || []).forEach(e => errors.push(e));
+        emit(Object.assign(step, this.stepResult(id, out)));
         (out.passages || []).forEach(push);
         (out.notes || []).forEach(n => notes.push(n));
         if (out.external) external = external.concat(out.external);
@@ -301,6 +307,20 @@ const DaAIx = {
       citations: passages.slice(0, 14).map(p => ({ docId: p.docId, docTitle: p.docTitle, articleNum: p.articleNum }))
     };
     return { kbRes, notes, external, errors };
+  },
+
+  /* what a finished tool step shows: documents searched, articles fetched, counts */
+  stepResult(id, out) {
+    if ((out.errors || []).length) return { status: 'warn', detail: this.stepText('toolFail') };
+    const ps = out.passages || [];
+    if (id === 'article_lookup') {
+      const items = ps.map(p => ({ title: p.docTitle + ' \u2014 ' + (I18n.lang === 'ar' ? 'م ' : 'art. ') + p.articleNum, docId: p.docId }));
+      return { status: 'done', detail: items.length ? '' : this.stepText('none'), items };
+    }
+    if (id === 'calc_eos') return { status: 'done', detail: (out.notes || []).length ? (I18n.lang === 'ar' ? 'نتيجة تقديرية' : 'estimate') : this.stepText('none') };
+    if (id === 'connectors') return { status: 'done', detail: (out.external || []).length ? String(out.external.length) : this.stepText('none'), items: (out.external || []).map(e => ({ title: e.name })) };
+    const items = AgentSteps.docItems(ps);
+    return { status: 'done', detail: items.length ? this.stepText('docs', items.length) : this.stepText('none'), items };
   },
 
   /* full system prompt, one block per layer */
@@ -319,25 +339,50 @@ const DaAIx = {
     return parts.join('\n\n');
   },
 
-  /* Single entry point: plan → execute → compose. */
-  async run(req) {
+  /* Single entry point: plan → execute → compose. onStep(step) reports live work steps. */
+  async run(req, onStep) {
+    const t0 = Date.now();
+    const emit = (st) => { try { if (onStep) onStep(Object.assign({}, st)); } catch (e) { /* UI must not break the run */ } };
     const plan = this.plan(req);
-    const { kbRes, notes, external, errors } = await this.execute(plan);
+    /* routing = the layer chain in one step: DaAIx → agent → skill → project → KBs */
+    const tr = plan.trace;
+    emit({ id: 'route', icon: 'route', label: this.stepText('route'), detail: tr.agent.label, status: 'done',
+      items: [{ title: tr.skills ? '@' + tr.skills.name : this.stepText('noSkill') },
+        { title: tr.projects ? tr.projects.name : this.stepText('noProject') }]
+        .concat(tr.kbs.names.length ? tr.kbs.names.map(n => ({ title: '#' + n })) : [{ title: this.stepText('allKbs') }]) });
+    const { kbRes, notes, external, errors } = await this.execute(plan, emit);
     let llm = Agents.activeLlm();
     if (plan.skill && plan.skill.model) llm = Object.assign({}, llm, { model: plan.skill.model });
     const brief = plan.skill && plan.skill.automation ? plan.skill.automation + '\n\n' + plan.message : plan.message;
+
+    if (!plan.scopeEmpty) {
+      const docs = new Set((kbRes.passages || []).map(p => p.docId)).size;
+      emit({ id: 'analyze', icon: 'brain', label: this.stepText('analyze'), detail: this.stepText('analyzeDetail', (kbRes.passages || []).length, this.stepText('docs', docs)), status: 'done' });
+      if (plan.skill) emit({ id: 'skill', icon: 'edit', label: this.stepText('skill'), detail: plan.skill.name, status: 'done' });
+    }
+    const useLlm = !plan.scopeEmpty && llm.apiKey && llm.baseUrl;
+    const write = { id: 'write', icon: 'write', label: this.stepText('write'), detail: useLlm ? (llm.model || '') : this.stepText('writeExtract'), status: 'running' };
+    if (!plan.scopeEmpty) emit(write);
+
     let result;
     if (plan.scopeEmpty) {
-      result = { markdown: '> [!WARNING]\n> ' + (I18n.lang === 'ar' ? 'المصادر المختارة خارج نطاق قواعد المعرفة في هذا المشروع.' : 'The selected sources are outside this project’s knowledge-base scope.'), citations: [], mode: 'scope' };
-    } else if (llm.apiKey && llm.baseUrl) {
+      result = { markdown: '> [!WARNING]\n> ' + (I18n.lang === 'ar' ? 'المصادر المختارة خارج نطاق قواعد المعرفة في هذا المشروع.' : 'The selected sources are outside this project\u2019s knowledge-base scope.'), citations: [], mode: 'scope' };
+    } else if (useLlm) {
       result = await Agents.llmRun(plan.agent, { message: brief }, brief, kbRes, external, { llm, system: this.systemPrompt(plan), notes, history: req.history });
     } else {
       result = Agents.extractiveRun(plan.agent, { message: brief }, kbRes, external, notes);
     }
+    if (!plan.scopeEmpty) {
+      if (result.mode === 'extractive-fallback') emit(Object.assign(write, { status: 'warn', detail: this.stepText('writeFallback') }));
+      else emit(Object.assign(write, { status: 'done' }));
+    }
+    const ms = Date.now() - t0;
+    emit({ id: 'done', icon: 'check', label: this.stepText('done'), status: 'done' });
     result.trace = plan.trace;
     if (errors.length) result.trace.toolErrors = errors;
     result.agentId = plan.agent.id;
     result.sources = [...new Set((kbRes.citations || []).map(c => c.docTitle))];
+    result.ms = ms;
     return result;
   },
 
@@ -372,4 +417,127 @@ const DaAIx = {
     step('kbs', trace.kbs.names.join('، ') || '—', trace.kbs.docCount + (ar ? ' وثيقة في النطاق' : ' documents in scope'));
     return bar;
   }
+};
+
+/* ------------------------------------------------------------------ */
+/* v1.9.0 — live work steps under each request (Agent Client style)    */
+/* ------------------------------------------------------------------ */
+const STEP_ICONS = {
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  semantic: '<circle cx="10" cy="11" r="6"/><path d="M18.5 19.5l-4-4"/><path d="M19 3v4M17 5h4"/>',
+  article: '<path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h7"/>',
+  history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4h4"/><path d="M12 8v4.2l3 1.8"/>',
+  link: '<path d="M10 13.5a4 4 0 0 0 5.7.3l2.8-2.8a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10.5a4 4 0 0 0-5.7-.3l-2.8 2.8a4 4 0 0 0 5.7 5.7l1-1"/>',
+  scale: '<path d="M12 4v16M7 20h10M5 7h14"/><path d="M5 7l-2.5 5.5a2.6 2.6 0 0 0 5 0z"/><path d="M19 7l-2.5 5.5a2.6 2.6 0 0 0 5 0z"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7.5h7"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/>',
+  plug: '<path d="M9 3v5M15 3v5"/><path d="M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/>',
+  brain: '<path d="M12 5.5a3 3 0 0 0-5.6-1.4A3 3 0 0 0 4 8.2a3.2 3.2 0 0 0 .2 5 3 3 0 0 0 3 4.6A3 3 0 0 0 12 19z"/><path d="M12 5.5a3 3 0 0 1 5.6-1.4A3 3 0 0 1 20 8.2a3.2 3.2 0 0 1-.2 5 3 3 0 0 1-3 4.6A3 3 0 0 1 12 19z"/><path d="M12 5.5V19"/>',
+  edit: '<path d="M12 4.5H6a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6 19.5h12a1.5 1.5 0 0 0 1.5-1.5v-6"/><path d="M17.5 3.5l3 3-8.5 8.5H9v-3z"/>',
+  write: '<path d="M4 20h4.5L19.5 9a2.1 2.1 0 0 0-3-3L5.5 17z"/><path d="M14.5 7.5l3 3"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19.5 7"/>',
+  warn: '<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+  route: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  scope: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9l6 6M15 9l-6 6"/>'
+};
+const TOOL_ICON = { kb_search: 'search', semantic_search: 'semantic', article_lookup: 'article', versions: 'history', relations: 'link', rulings: 'scale', calc_eos: 'calc', connectors: 'plug' };
+
+const AgentSteps = {
+  svg(name) {
+    return `<svg class="as-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${STEP_ICONS[name] || STEP_ICONS.check}</svg>`;
+  },
+  esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
+
+  /* container placed directly under the request */
+  create() {
+    const el = document.createElement('div');
+    el.className = 'agent-steps running';
+    el.innerHTML = `<button type="button" class="as-head" aria-expanded="true"><span class="as-head-label"></span><span class="as-head-meta"></span><span class="as-chev" aria-hidden="true">⌄</span></button><ol class="as-list"></ol>`;
+    el.querySelector('.as-head-label').textContent = I18n.lang === 'ar' ? 'خطوات العمل' : 'Steps';
+    el.querySelector('.as-head').onclick = () => {
+      const open = el.classList.toggle('collapsed');
+      el.querySelector('.as-head').setAttribute('aria-expanded', open ? 'false' : 'true');
+    };
+    el._steps = [];
+    return el;
+  },
+
+  /* add or update one step: { id, icon, label, detail, status: running|done|warn, items:[{title, docId}] } */
+  update(el, step) {
+    if (!el) return;
+    const list = el.querySelector('.as-list');
+    let row = list.querySelector(`[data-step="${CSS && CSS.escape ? CSS.escape(step.id) : step.id}"]`);
+    if (!row) {
+      row = document.createElement('li');
+      row.className = 'as-step';
+      row.setAttribute('data-step', step.id);
+      row.style.animationDelay = Math.min(list.children.length, 8) * 70 + 'ms';
+      list.appendChild(row);
+    }
+    row.className = 'as-step ' + (step.status || 'done');
+    const items = (step.items || []).slice(0, 8);
+    const more = (step.items || []).length - items.length;
+    row.innerHTML =
+      `<span class="as-ico">${this.svg(step.status === 'warn' ? 'warn' : step.icon)}</span>` +
+      `<div class="as-body"><span class="as-label">${this.esc(step.label)}</span>` +
+      (step.detail ? `<span class="as-detail">${this.esc(step.detail)}</span>` : '') +
+      (items.length ? `<div class="as-items">${items.map(it => `<button type="button" class="as-item"${it.docId ? ` data-doc="${this.esc(it.docId)}"` : ''} title="${this.esc(it.title)}">${this.esc(it.title)}</button>`).join('')}${more > 0 ? `<span class="as-more">+${more}</span>` : ''}</div>` : '') +
+      `</div>`;
+    row.querySelectorAll('.as-item[data-doc]').forEach(b => {
+      b.onclick = () => { if (typeof App !== 'undefined' && App.openDocument) App.openDocument(b.getAttribute('data-doc')); };
+    });
+    const i = el._steps.findIndex(s => s.id === step.id);
+    if (i >= 0) el._steps[i] = step; else el._steps.push(step);
+    const n = el._steps.filter(s => s.id !== 'done').length;
+    el.querySelector('.as-head-meta').textContent = n ? '· ' + n : '';
+  },
+
+  finish(el, ms) {
+    if (!el) return;
+    el.classList.remove('running');
+    const secs = (ms / 1000).toFixed(1);
+    el.querySelector('.as-head-meta').textContent = '· ' + el._steps.filter(s => s.id !== 'done').length + ' · ' + secs + (I18n.lang === 'ar' ? ' ث' : 's');
+  },
+
+  /* rebuild a finished block from a saved log entry */
+  fromLog(steps, ms) {
+    const el = this.create();
+    (steps || []).forEach(s => this.update(el, s));
+    el.querySelectorAll('.as-step').forEach(r => { r.style.animation = 'none'; });
+    this.finish(el, ms || 0);
+    return el;
+  },
+
+  docItems(passages) {
+    const seen = new Set();
+    const out = [];
+    (passages || []).forEach(p => {
+      if (!p || seen.has(p.docId)) return;
+      seen.add(p.docId);
+      out.push({ title: p.docTitle || p.docId, docId: p.docId });
+    });
+    return out;
+  }
+};
+
+/* step labels/details in the UI language */
+DaAIx.stepText = function (key, n, m) {
+  const ar = I18n.lang === 'ar';
+  const T = {
+    docs: ar ? `${n} ${n === 1 ? 'وثيقة' : n === 2 ? 'وثيقتان' : n <= 10 ? 'وثائق' : 'وثيقة'}` : `${n} document${n === 1 ? '' : 's'}`,
+    none: ar ? 'لا نتائج' : 'no results',
+    analyze: ar ? 'تحليل المصادر' : 'Analyzing sources',
+    analyzeDetail: ar ? `${n === 1 ? 'مقطع واحد' : n === 2 ? 'مقطعان' : n <= 10 ? n + ' مقاطع' : n + ' مقطعاً'} من ${m}` : `${n} passages from ${m}`,
+    skill: ar ? 'تطبيق المهارة' : 'Applying skill',
+    write: ar ? 'كتابة الإجابة' : 'Writing the answer',
+    writeExtract: ar ? 'اقتباس حرفي من المصادر' : 'verbatim from sources',
+    writeFallback: ar ? 'تعذّر الاتصال بالنموذج — اقتباس من المصادر' : 'model unreachable — quoted from sources',
+    done: ar ? 'اكتمل' : 'Done',
+    route: ar ? 'التوجيه' : 'Routing',
+    noSkill: ar ? 'بلا مهارة' : 'no skill',
+    noProject: ar ? 'بلا مشروع' : 'no project',
+    allKbs: ar ? 'كل قواعد المعرفة' : 'all knowledge bases',
+    scope: ar ? 'خارج نطاق المشروع' : 'Outside the project scope',
+    toolFail: ar ? 'تعذّر — استمر العمل بدونها' : 'failed — continued without it'
+  };
+  return T[key];
 };

@@ -32,7 +32,7 @@ const EXPORTS = {
   'retrieval.js': 'globalThis.Retrieval=Retrieval;',
   'calculators.js': 'globalThis.Calc=Calc;',
   'agents.js': 'globalThis.Agents=Agents;globalThis.AGENTS=AGENTS;',
-  'pipeline.js': 'globalThis.DaAIx=DaAIx;globalThis.AGENT_TOOLSETS=AGENT_TOOLSETS;'
+  'pipeline.js': 'globalThis.DaAIx=DaAIx;globalThis.AGENT_TOOLSETS=AGENT_TOOLSETS;globalThis.AgentSteps=AgentSteps;globalThis.Usage=Usage;'
 };
 Object.keys(EXPORTS).forEach(f => {
   vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'js', f), 'utf8') + '\n;' + EXPORTS[f], ctx, { filename: f });
@@ -190,6 +190,64 @@ test('LLM call uses the ACTIVE provider, the skill model, and a prompt with ever
   ['SKILL-INSTR', 'PROJECT-INSTR', 'صياغة المذكرات', 'REFUSAL SENTENCE'].forEach(t => assert(sys.includes(t), 'system has ' + t));
   assert(sys.includes('قانون وتشريعات'), 'KB scope named in prompt');
   reset();
+});
+
+console.log('\n\u2014 v1.9.0 work steps + usage levels \u2014');
+test('steps are emitted in order: tools (running → done) → analyze → write → done', async () => {
+  reset();
+  const seen = [];
+  await DaAIx.run({ message: 'ما نص المادة 74 من نظام العمل؟', agentId: 'consultant', context: [] }, (st) => seen.push(st.id + ':' + st.status));
+  const ids = seen.map(x => x.split(':')[0]);
+  const at = (id) => ids.indexOf(id);
+  assert(seen[0] === 'route:done', 'routing step first: ' + seen[0]);
+  assert(seen[1] === 'tool-article_lookup:running' && seen[2] === 'tool-article_lookup:done', seen.slice(0, 4).join());
+  assert(at('tool-kb_search') > at('tool-article_lookup'), 'search after article lookup');
+  assert(at('analyze') > ids.lastIndexOf('tool-kb_search') && at('write') > at('analyze') && ids[ids.length - 1] === 'done', ids.join());
+  assert(seen.includes('write:running') && seen.includes('write:done'));
+});
+test('search step lists the documents it searched; article step names the article', async () => {
+  reset();
+  const steps = {};
+  await DaAIx.run({ message: 'ما نص المادة 74 من نظام العمل؟', agentId: 'consultant', context: [] }, (st) => { steps[st.id] = st; });
+  const search = steps['tool-kb_search'];
+  assert(search.icon === 'search' && search.items.length >= 1 && search.items[0].docId, JSON.stringify(search));
+  assert(/وثيق|وثائق/.test(search.detail), search.detail);
+  assert(steps['tool-article_lookup'].items[0].title.includes('م 74'), steps['tool-article_lookup'].items[0].title);
+  assert(steps.analyze.icon === 'brain' && steps.write.icon === 'write');
+});
+test('skill adds an edit step; failed model call marks write as warn', async () => {
+  reset();
+  ctx.window.daaixSettings = { activeProvider: 'openai', providers: [{ id: 'openai', baseUrl: 'https://x/v1', apiKey: 'k', model: 'm' }] };
+  const steps = {};
+  await DaAIx.run({ message: 'نظام العمل', agentId: 'consultant', context: [{ type: 'skill', id: 'memo' }] }, (st) => { steps[st.id] = st; });
+  assert(steps.skill && steps.skill.icon === 'edit');
+  assert(steps.write.status === 'warn', 'offline fetch → fallback warn');
+  reset();
+});
+test('outside-scope request shows a scope warning step, no write step', async () => {
+  reset();
+  ctx.App.settings = { assistantProjects: [{ name: 'F', kbIds: ['kb-fiqh'] }] };
+  Agents.project = 'F';
+  const ids = [];
+  await DaAIx.run({ message: 'x', agentId: 'consultant', context: [{ type: 'kb', id: 'kb-sa-legal' }] }, (st) => ids.push(st.id));
+  assert(ids[0] === 'route' && ids[1] === 'scope' && !ids.includes('write'), ids.join());
+  reset();
+});
+test('usage levels: >15% normal, ≤15% yellow, ≤10% orange, ≤2% red', () => {
+  const U = ctx.Usage;
+  const cases = [[16, ''], [15, 'low'], [10.5, 'low'], [10, 'warn'], [2.5, 'warn'], [2, 'crit'], [0, 'crit']];
+  cases.forEach(([p, want]) => assert(U.levelFor(p) === want, p + ' → ' + U.levelFor(p)));
+});
+test('Arabic counting in the analyze step (مقطعان / 4 مقاطع / 12 مقطعاً)', () => {
+  assert(DaAIx.stepText('analyzeDetail', 2, 'x').startsWith('مقطعان'));
+  assert(DaAIx.stepText('analyzeDetail', 4, 'x').startsWith('4 مقاطع'));
+  assert(DaAIx.stepText('analyzeDetail', 12, 'x').startsWith('12 مقطعاً'));
+});
+test('usage ring arc is proportional and clamped', () => {
+  const U = ctx.Usage;
+  const arc = (pct) => +U.ring(pct, 54, 5).match(/stroke-dasharray="([\d.]+)/)[1];
+  const c = 2 * Math.PI * 24.5;
+  assert(Math.abs(arc(50) - c / 2) < 0.05 && arc(150) <= c + 0.01 && arc(-5) === 0);
 });
 
 (async () => {
